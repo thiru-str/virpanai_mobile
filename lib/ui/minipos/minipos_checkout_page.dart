@@ -1131,13 +1131,13 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
               key: const ValueKey('payment-mode-selector'),
               segments: const [
                 ButtonSegment(
-                    value: MiniPosPaymentMode.card, label: Text('Card')),
-                ButtonSegment(
-                    value: MiniPosPaymentMode.emi, label: Text('Cost EMI')),
-                ButtonSegment(
                     value: MiniPosPaymentMode.noCostEmi,
                     label: FittedBox(
                         fit: BoxFit.scaleDown, child: Text('No Cost EMI'))),
+                ButtonSegment(
+                    value: MiniPosPaymentMode.card, label: Text('Card')),
+                ButtonSegment(
+                    value: MiniPosPaymentMode.emi, label: Text('Card EMI')),
               ],
               selected: {_paymentMode},
               style: ButtonStyle(
