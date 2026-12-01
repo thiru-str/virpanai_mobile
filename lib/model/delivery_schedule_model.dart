@@ -83,18 +83,48 @@ class DeliveryScheduleResponse {
           _deliverySlotStartMinutes(a).compareTo(_deliverySlotStartMinutes(b)));
 
     return DeliveryScheduleResponse(
+      date: json['date']?.toString(),
+      slots: slots,
+      blocked: json['blocked'] == true,
+      reason: json['reason']?.toString(),
+      error: json['error']?.toString(),
+      settings: DeliveryScheduleSettings.fromJson(
+        json['settings'] is Map
+            ? Map<String, dynamic>.from(json['settings'])
+            : null,
+      ),
+    );
+  }
+}
+
+class NextDeliverySlotResponse {
+  final String? date;
+  final DeliveryTimeSlot? slot;
+  final String? reason;
+  final DeliveryScheduleSettings settings;
+
+  NextDeliverySlotResponse({
+    this.date,
+    this.slot,
+    this.reason,
+    DeliveryScheduleSettings? settings,
+  }) : settings = settings ?? DeliveryScheduleSettings();
+
+  factory NextDeliverySlotResponse.fromJson(Map<String, dynamic> json) =>
+      NextDeliverySlotResponse(
         date: json['date']?.toString(),
-        slots: slots,
-        blocked: json['blocked'] == true,
+        slot: json['slot'] is Map
+            ? DeliveryTimeSlot.fromJson(
+                Map<String, dynamic>.from(json['slot']),
+              )
+            : null,
         reason: json['reason']?.toString(),
-        error: json['error']?.toString(),
         settings: DeliveryScheduleSettings.fromJson(
           json['settings'] is Map
               ? Map<String, dynamic>.from(json['settings'])
               : null,
         ),
       );
-  }
 }
 
 class DeliveryScheduleSelection {
@@ -102,22 +132,27 @@ class DeliveryScheduleSelection {
   final String? date;
   final DeliveryTimeSlot? slot;
   final String? instructions;
+  final String selectionType;
 
   DeliveryScheduleSelection({
     required this.mode,
     this.date,
     this.slot,
     this.instructions,
+    this.selectionType = 'manual',
   });
 
   bool get isScheduled => mode == 'scheduled' && date != null;
+  bool get isAutomatic => isScheduled && selectionType == 'automatic';
   String get slotLabel => slot?.label ?? '';
 
   Map<String, dynamic> toPayload() => {
         'delivery_mode': isScheduled ? 'scheduled' : 'instant',
         if (isScheduled) 'delivery_date': date,
         if (isScheduled && slot != null) 'delivery_time_slot_id': slot!.id,
-        if (isScheduled && slot != null) 'delivery_time_slot_label': slot!.label,
+        if (isScheduled && slot != null)
+          'delivery_time_slot_label': slot!.label,
+        if (isScheduled) 'delivery_selection_type': selectionType,
         if (isScheduled && instructions != null && instructions!.isNotEmpty)
           'delivery_instructions': instructions,
       };

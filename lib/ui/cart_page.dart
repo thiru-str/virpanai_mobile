@@ -65,18 +65,33 @@ class _DeliveryScheduleBottomSheetState
   late bool _scheduledMode;
   late String _selectedDate;
   DeliveryTimeSlot? _selectedSlot;
+  String? _automaticDate;
+  DeliveryTimeSlot? _automaticSlot;
+  String? _automaticError;
   DeliveryScheduleResponse? _slotsData;
   bool _loading = false;
+  bool _automaticLoading = false;
+  int _automaticRequestId = 0;
   final _instructionsCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _scheduledMode = widget.initialSelection.isScheduled;
-    _selectedDate = widget.initialSelection.date ?? _fmtLocalDate(DateTime.now());
-    _selectedSlot = widget.initialSelection.slot;
+    _scheduledMode = widget.initialSelection.isScheduled &&
+        !widget.initialSelection.isAutomatic;
+    _selectedDate = _scheduledMode
+        ? widget.initialSelection.date ?? _fmtLocalDate(DateTime.now())
+        : _fmtLocalDate(DateTime.now());
+    _selectedSlot = _scheduledMode ? widget.initialSelection.slot : null;
+    _automaticDate = widget.initialSelection.isAutomatic
+        ? widget.initialSelection.date
+        : null;
+    _automaticSlot = widget.initialSelection.isAutomatic
+        ? widget.initialSelection.slot
+        : null;
     _instructionsCtrl.text = widget.initialSelection.instructions ?? '';
     _fetchSlots(_selectedDate);
+    _fetchNextAvailableSlot();
   }
 
   @override
@@ -122,6 +137,36 @@ class _DeliveryScheduleBottomSheetState
       });
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _fetchNextAvailableSlot() async {
+    final requestId = ++_automaticRequestId;
+    setState(() {
+      _automaticLoading = true;
+      _automaticError = null;
+    });
+    try {
+      final data = await ApiService().getNextDeliveryScheduleSlot(context);
+      if (!mounted || requestId != _automaticRequestId) return;
+      setState(() {
+        _automaticDate = data.date;
+        _automaticSlot = data.slot;
+        _automaticError = data.slot == null
+            ? data.reason ?? 'No delivery time slots are available'
+            : null;
+      });
+    } catch (e) {
+      if (!mounted || requestId != _automaticRequestId) return;
+      setState(() {
+        _automaticDate = null;
+        _automaticSlot = null;
+        _automaticError = e.toString().replaceFirst('Exception: ', '');
+      });
+    } finally {
+      if (mounted && requestId == _automaticRequestId) {
+        setState(() => _automaticLoading = false);
+      }
     }
   }
 
@@ -210,10 +255,18 @@ class _DeliveryScheduleBottomSheetState
                       Expanded(
                         child: _deliveryModeCard(
                           title: 'Instant Delivery',
-                          subtitle: 'Deliver any time',
+                          subtitle: _automaticLoading
+                              ? 'Finding next slot...'
+                              : _automaticSlot?.label ??
+                                  'No delivery slot available',
                           icon: Icons.flash_on_rounded,
                           selected: !_scheduledMode,
-                          onTap: () => setState(() => _scheduledMode = false),
+                          onTap: () {
+                            setState(() => _scheduledMode = false);
+                            if (_automaticSlot == null && !_automaticLoading) {
+                              unawaited(_fetchNextAvailableSlot());
+                            }
+                          },
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -394,18 +447,25 @@ class _DeliveryScheduleBottomSheetState
                 width: double.infinity,
                 height: 56,
                 child: ElevatedButton(
-                  onPressed: _scheduledMode && _selectedSlot == null
+                  onPressed: (_scheduledMode && _selectedSlot == null) ||
+                          (!_scheduledMode && _automaticSlot == null)
                       ? null
                       : () => Navigator.pop(
                             context,
                             DeliveryScheduleSelection(
-                              mode: _scheduledMode ? 'scheduled' : 'instant',
-                              date: _scheduledMode ? _selectedDate : null,
-                              slot: _scheduledMode ? _selectedSlot : null,
+                              mode: 'scheduled',
+                              date: _scheduledMode
+                                  ? _selectedDate
+                                  : _automaticDate,
+                              slot: _scheduledMode
+                                  ? _selectedSlot
+                                  : _automaticSlot,
                               instructions:
                                   _instructionsCtrl.text.trim().isEmpty
                                       ? null
                                       : _instructionsCtrl.text.trim(),
+                              selectionType:
+                                  _scheduledMode ? 'manual' : 'automatic',
                             ),
                           ),
                   style: ElevatedButton.styleFrom(
@@ -422,7 +482,9 @@ class _DeliveryScheduleBottomSheetState
                         ? (_selectedSlot == null
                             ? 'Pick a time slot'
                             : 'Confirm - ${_selectedSlot!.label}')
-                        : 'Confirm - Instant Delivery',
+                        : (_automaticSlot == null
+                            ? 'No delivery slot available'
+                            : 'Confirm - ${_automaticSlot!.label}'),
                     style: FontUtils.primaryFontStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -498,6 +560,10 @@ class _DeliveryScheduleBottomSheetState
   }
 
   Widget _instantDeliveryInfo() {
+    final date = _automaticDate;
+    final slot = _automaticSlot;
+    final dateText = date == null ? '' : _dateLabel(date);
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -520,21 +586,47 @@ class _DeliveryScheduleBottomSheetState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Instant Delivery',
+                  'Your order will be delivered at the next available delivery time.',
                   style: FontUtils.primaryFontStyle(
-                    fontSize: 17,
+                    fontSize: 16,
                     fontWeight: FontWeight.w700,
                     color: AppColors.textColor,
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  "We'll deliver as soon as possible - no specific time needed.",
-                  style: FontUtils.secondaryFontStyle(
-                    fontSize: 14,
-                    color: AppColors.textColor50,
+                const SizedBox(height: 10),
+                if (_automaticLoading)
+                  Text(
+                    'Finding the earliest available time slot...',
+                    style: FontUtils.secondaryFontStyle(
+                      fontSize: 14,
+                      color: AppColors.textColor50,
+                    ),
+                  )
+                else if (slot != null) ...[
+                  Text(
+                    dateText,
+                    style: FontUtils.secondaryFontStyle(
+                      fontSize: 13,
+                      color: AppColors.textColor50,
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 2),
+                  Text(
+                    slot.label,
+                    style: FontUtils.primaryFontStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ] else
+                  Text(
+                    _automaticError ?? 'No delivery time slots are available',
+                    style: FontUtils.secondaryFontStyle(
+                      fontSize: 14,
+                      color: AppColors.textColor50,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -608,6 +700,8 @@ class _CartPageState extends State<CartPage>
   bool? deliverySchedulingEnabled;
   DeliveryScheduleSelection deliverySchedule =
       DeliveryScheduleSelection(mode: 'instant');
+  bool _automaticScheduleInitializing = false;
+  String? _automaticScheduleAttemptKey;
 
   late ConfettiController _confettiController;
   late AnimationController _shakeController;
@@ -696,6 +790,7 @@ class _CartPageState extends State<CartPage>
           deliverySchedule = DeliveryScheduleSelection(mode: 'instant');
         }
       });
+      unawaited(_ensureAutomaticDeliverySchedule());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -713,6 +808,10 @@ class _CartPageState extends State<CartPage>
     }
     final mode = metadata['delivery_mode']?.toString();
     final date = metadata['delivery_date']?.toString();
+    final selectionType =
+        metadata['delivery_selection_type']?.toString() == 'automatic'
+            ? 'automatic'
+            : 'manual';
     if (mode == 'scheduled' && date != null && date.isNotEmpty) {
       deliverySchedule = DeliveryScheduleSelection(
         mode: 'scheduled',
@@ -725,9 +824,65 @@ class _CartPageState extends State<CartPage>
           available: true,
         ),
         instructions: metadata['delivery_instructions']?.toString(),
+        selectionType: selectionType,
       );
     } else {
       deliverySchedule = DeliveryScheduleSelection(mode: 'instant');
+    }
+  }
+
+  String? _automaticScheduleContextKey() {
+    final cart = cartResponse?.cart;
+    final cartId = cart?.id;
+    if (cartId == null || cartId.isEmpty) return null;
+    return '$cartId:${_cartStoreId()}';
+  }
+
+  Future<void> _ensureAutomaticDeliverySchedule() async {
+    if (!mounted ||
+        deliverySchedulingEnabled != true ||
+        deliverySchedule.isScheduled ||
+        cartResponse?.cart?.items?.isNotEmpty != true) {
+      return;
+    }
+
+    final contextKey = _automaticScheduleContextKey();
+    if (contextKey == null ||
+        _automaticScheduleInitializing ||
+        _automaticScheduleAttemptKey == contextKey) {
+      return;
+    }
+
+    setState(() => _automaticScheduleInitializing = true);
+    _automaticScheduleAttemptKey = contextKey;
+    try {
+      final nextSlot =
+          await ApiService().getNextDeliveryScheduleSlot(context);
+      if (!mounted || _automaticScheduleContextKey() != contextKey) return;
+
+      final date = nextSlot.date;
+      final slot = nextSlot.slot;
+      if (date == null || date.isEmpty || slot == null) return;
+
+      final selection = DeliveryScheduleSelection(
+        mode: 'scheduled',
+        date: date,
+        slot: slot,
+        selectionType: 'automatic',
+      );
+      await ApiService().updateDeliverySchedule(context, selection);
+      if (!mounted || _automaticScheduleContextKey() != contextKey) return;
+
+      setState(() => deliverySchedule = selection);
+    } catch (_) {
+      debugPrint('Automatic delivery schedule could not be initialized.');
+    } finally {
+      if (mounted) {
+        setState(() => _automaticScheduleInitializing = false);
+      }
+      if (mounted && _automaticScheduleContextKey() != contextKey) {
+        unawaited(_ensureAutomaticDeliverySchedule());
+      }
     }
   }
 
@@ -1034,16 +1189,15 @@ class _CartPageState extends State<CartPage>
                                           error: cartItem.error ?? '',
                                           size: _buildCartItemSize(cartItem),
                                           color: 'color',
-                                          preference: cartItem
-                                                  .metadata
-                                                  ?.preference
-                                                  ?.title ??
+                                          preference: cartItem.metadata
+                                                  ?.preference?.title ??
                                               '',
                                           price: CurrencyUtil.appendCurrency(
                                               (((cartItem.unitPrice ?? 0) *
                                                           (cartItem.quantity ??
                                                               0)) -
-                                                      (cartItem.metadata
+                                                      (cartItem
+                                                              .metadata
                                                               ?.preference
                                                               ?.amount ??
                                                           0))
@@ -1055,8 +1209,8 @@ class _CartPageState extends State<CartPage>
                                                   await PageRouteUtils.push(
                                                     context,
                                                     ProductDetailPage(
-                                                        productId:
-                                                            cartItem.productId!),
+                                                        productId: cartItem
+                                                            .productId!),
                                                   );
                                                   if (mounted) getCartApi();
                                                 }
@@ -1614,6 +1768,7 @@ class _CartPageState extends State<CartPage>
         _syncDeliveryScheduleFromCart();
         apiLoading = false;
       });
+      unawaited(_ensureAutomaticDeliverySchedule());
       _syncPricingStateFromCart();
       unawaited(_checkCartServiceabilityIfNeeded());
       // Load wallet info after cart is ready
@@ -1653,9 +1808,7 @@ class _CartPageState extends State<CartPage>
     final cartId = cartResponse?.cart?.id;
     final address = cartResponse?.cart?.shippingAddress;
 
-    if (cartId == null ||
-        cartId.isEmpty ||
-        (address?.address1 ?? '').isEmpty) {
+    if (cartId == null || cartId.isEmpty || (address?.address1 ?? '').isEmpty) {
       if (!mounted) return;
       setState(() {
         serviceabilityChecking = false;
@@ -1682,8 +1835,7 @@ class _CartPageState extends State<CartPage>
       if (!mounted || signature != _lastServiceabilitySignature) return;
       setState(() {
         serviceabilityChecking = false;
-        serviceabilityError =
-            response.serviceable ? null : response.message;
+        serviceabilityError = response.serviceable ? null : response.message;
       });
     } catch (e) {
       if (!mounted || signature != _lastServiceabilitySignature) return;
@@ -2024,7 +2176,8 @@ class _CartPageState extends State<CartPage>
             AppUtils.showToast(
                 'Delivery service temporarily unavailable. Please try again shortly.');
           } else {
-            AppUtils.showToast('Could not attach shipping method. Please try again.');
+            AppUtils.showToast(
+                'Could not attach shipping method. Please try again.');
           }
           return false;
         }
@@ -2500,8 +2653,7 @@ class _CartPageState extends State<CartPage>
   double _preferenceAddonsTotal() {
     return (cartResponse?.cart?.items ?? []).fold<double>(
       0,
-      (sum, item) =>
-          sum + (item.metadata?.preference?.amount.toDouble() ?? 0),
+      (sum, item) => sum + (item.metadata?.preference?.amount.toDouble() ?? 0),
     );
   }
 
@@ -2622,7 +2774,8 @@ class _CartPageState extends State<CartPage>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    deliverySchedule.isScheduled
+                    deliverySchedule.isScheduled &&
+                            !deliverySchedule.isAutomatic
                         ? 'Delivery Scheduling - Scheduled'
                         : 'Delivery Scheduling',
                     maxLines: 1,
@@ -2633,11 +2786,28 @@ class _CartPageState extends State<CartPage>
                     ),
                   ),
                   const SizedBox(height: 3),
+                  if (deliverySchedule.isScheduled &&
+                      !_automaticScheduleInitializing) ...[
+                    Text(
+                      'Your order will be delivered at',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: UiTypography.cardMeta().copyWith(fontSize: 12),
+                    ),
+                    const SizedBox(height: 2),
+                  ],
                   Text(
-                    summary,
+                    _automaticScheduleInitializing
+                        ? 'Finding your next delivery time...'
+                        : summary,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: UiTypography.cardMeta(),
+                    style: deliverySchedule.isScheduled
+                        ? UiTypography.cardMeta().copyWith(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w700,
+                          )
+                        : UiTypography.cardMeta(),
                   ),
                 ],
               ),
@@ -2813,7 +2983,9 @@ class _CartPageState extends State<CartPage>
           Expanded(
             flex: 3,
             child: ElevatedButton(
-              onPressed: cartLoading || isServiceabilityBlocked
+              onPressed: cartLoading ||
+                      _automaticScheduleInitializing ||
+                      isServiceabilityBlocked
                   ? null
                   : () {
                       if (cartResponse?.cart?.error == true) {
@@ -2852,7 +3024,7 @@ class _CartPageState extends State<CartPage>
               ),
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),
-                child: cartLoading
+                child: cartLoading || _automaticScheduleInitializing
                     ? const SizedBox(
                         key: ValueKey('loader'),
                         height: 38,

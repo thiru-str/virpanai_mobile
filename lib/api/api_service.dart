@@ -1100,6 +1100,19 @@ class ApiService {
     );
   }
 
+  Future<NextDeliverySlotResponse> getNextDeliveryScheduleSlot(
+      BuildContext context) async {
+    await addToken();
+    String? cartId = await SharedPreferencesUtil().getString('cart_id');
+    return _makeGetRequest(
+      'store/delivery-scheduling/next-slot',
+      null,
+      {'cart_id': cartId},
+      (json) => NextDeliverySlotResponse.fromJson(json),
+      context,
+    );
+  }
+
   Future<Map<String, dynamic>> updateDeliverySchedule(
       BuildContext context, DeliveryScheduleSelection selection) async {
     await addToken();
