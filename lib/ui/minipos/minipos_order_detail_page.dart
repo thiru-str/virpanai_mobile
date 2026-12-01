@@ -83,6 +83,10 @@ class _MiniPosOrderDetailPageState extends State<MiniPosOrderDetailPage> {
   Widget _content(Map<String, dynamic> order) {
     final items = List<Map<String, dynamic>>.from(order['items'] ?? []);
     final metadata = order['metadata'];
+    final invoiceNo =
+        metadata is Map ? '${metadata['invoice_no'] ?? ''}'.trim() : '';
+    final remarks =
+        metadata is Map ? '${metadata['remarks'] ?? ''}'.trim() : '';
     final pricing = metadata is Map && metadata['pricing'] is Map
         ? metadata['pricing'] as Map
         : null;
@@ -128,11 +132,12 @@ class _MiniPosOrderDetailPageState extends State<MiniPosOrderDetailPage> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           _summaryCard(order, label, statusColor, date),
-          _title('Customer'),
+          _title('Payment details'),
           _card(
               child: Column(children: [
-            _detailRow('Name', '${order['end_customer_name'] ?? '—'}'),
+            _detailRow('Invoice No.', invoiceNo.isEmpty ? '—' : invoiceNo),
             _detailRow('Phone', '${order['end_customer_phone'] ?? '—'}'),
+            if (remarks.isNotEmpty) _detailRow('Remarks', remarks),
             if (address.isNotEmpty) _detailRow('Address', address),
           ])),
           _title('Order items'),

@@ -56,7 +56,8 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   final _form = GlobalKey<FormState>();
   final _api = MiniPosService.instance;
   final _cashfree = CFPaymentGatewayService();
-  final _name = TextEditingController();
+  final _invoiceNo = TextEditingController();
+  final _remarks = TextEditingController();
   final _phone = TextEditingController();
   final _ownerPin = TextEditingController();
 
@@ -165,7 +166,8 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _name.dispose();
+    _invoiceNo.dispose();
+    _remarks.dispose();
     _phone.dispose();
     _ownerPin.clear();
     _ownerPin.dispose();
@@ -193,8 +195,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       (widget.requestPost ?? _api.post)(path, body);
   Future<Map<String, dynamic>> _get(String path) =>
       (widget.requestGet ?? _api.get)(path);
-  String? _required(String? value) =>
-      value == null || value.trim().isEmpty ? 'Required' : null;
   String _message(Object error, String fallback) =>
       error is MiniPosException ? error.message : fallback;
 
@@ -848,7 +848,8 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         'quote_token': _quoteToken,
         'offer_id': _selectedOfferId,
         'card_profile': _selectedProfileValue,
-        'name': _name.text.trim(),
+        'invoice_no': _invoiceNo.text.trim(),
+        'remarks': _remarks.text.trim(),
         'phone': _phone.text.trim(),
       });
       final order = data['order'] is Map ? data['order'] as Map : data;
@@ -1074,11 +1075,17 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                       if (_dealerActionRequired) _ownerApproval(),
                     ],
                   ] else ...[
-                    Text('Customer details',
+                    Text('Payment details',
                         style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 12),
-                    _field(_name, 'Customer name', validator: _required),
+                    _field(
+                      _invoiceNo,
+                      'Invoice No. (optional)',
+                      keyName: 'customer-invoice-no',
+                      formatters: [LengthLimitingTextInputFormatter(80)],
+                    ),
                     _field(_phone, 'Mobile number',
+                        keyName: 'customer-phone',
                         keyboard: TextInputType.phone,
                         prefix: '+91 ',
                         formatters: [
@@ -1089,6 +1096,14 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                             RegExp(r'^[6-9]\d{9}$').hasMatch(value ?? '')
                                 ? null
                                 : 'Enter a valid 10-digit mobile number'),
+                    _field(
+                      _remarks,
+                      'Remarks (optional)',
+                      keyName: 'customer-remarks',
+                      keyboard: TextInputType.multiline,
+                      maxLines: 3,
+                      formatters: [LengthLimitingTextInputFormatter(500)],
+                    ),
                     _paymentActions(),
                   ],
                 ],
@@ -1135,9 +1150,9 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                     label: FittedBox(
                         fit: BoxFit.scaleDown, child: Text('No Cost EMI'))),
                 ButtonSegment(
-                    value: MiniPosPaymentMode.card, label: Text('Card')),
+                    value: MiniPosPaymentMode.emi, label: Text('Finance')),
                 ButtonSegment(
-                    value: MiniPosPaymentMode.emi, label: Text('Card EMI')),
+                    value: MiniPosPaymentMode.card, label: Text('Cards')),
               ],
               selected: {_paymentMode},
               style: ButtonStyle(
@@ -1262,7 +1277,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         const Padding(
           padding: EdgeInsets.only(top: 6),
           child: Text(
-            'Complete the private owner confirmation below before selecting a payment option.',
+            'PIN confirmation is needed before you can continue.',
             style: TextStyle(fontWeight: FontWeight.w600),
           ),
         ),
@@ -1349,7 +1364,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                 _planCard(
                   banks[index].value[offerIndex],
                   showBankName: false,
-                  emiColorIndex: (index * 3) + offerIndex,
                 ),
             ],
           ),
@@ -1360,23 +1374,10 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   Widget _planCard(
     Map<String, dynamic> offer, {
     bool showBankName = true,
-    int? emiColorIndex,
   }) {
-    const emiAccents = [
-      Color(0xFF2A7F9E),
-      Color(0xFF32845F),
-      Color(0xFF7A5AB5),
-      Color(0xFFC7772B),
-      Color(0xFFB55278),
-      Color(0xFF4073B8),
-      Color(0xFF68843B),
-    ];
     final id = '${offer['offer_id']}';
     final selected = id == _selectedOfferId;
     final type = _planType(offer);
-    final emiAccent = emiColorIndex == null
-        ? null
-        : emiAccents[emiColorIndex % emiAccents.length];
     final months = int.tryParse('${offer['tenure_months'] ?? 0}') ?? 0;
     final isEmiPlan = months > 0;
     final interestRate = _interestRateText(offer);
@@ -1402,7 +1403,9 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         side: BorderSide(
           color: selected
               ? AppColors.primary
-              : emiAccent?.withValues(alpha: .62) ?? const Color(0xFFDCE3E6),
+              : isEmiPlan
+                  ? AppColors.primary.withValues(alpha: .45)
+                  : const Color(0xFFDCE3E6),
           width: selected ? 1.5 : 1,
         ),
         borderRadius: BorderRadius.circular(14),
@@ -1434,18 +1437,16 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color:
-                        (emiAccent ?? AppColors.primary).withValues(alpha: .18),
+                    color: AppColors.primary.withValues(alpha: .12),
                     border: Border.all(
-                      color: (emiAccent ?? AppColors.primary)
-                          .withValues(alpha: .7),
+                      color: AppColors.primary.withValues(alpha: .55),
                     ),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
                     interestRate,
                     style: TextStyle(
-                      color: emiAccent ?? AppColors.primary,
+                      color: AppColors.primary,
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1513,11 +1514,11 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
             color: const Color(0xFFFFF8E1),
             borderRadius: BorderRadius.circular(12)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Owner confirmation required',
+          const Text('PIN confirmation needed',
               style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           const Text(
-              'Keep this review private. Enter the owner PIN to inspect and confirm the server calculation.'),
+              'This sale has a lower profit margin than your minimum setting. Enter your PIN to review the payout and continue.'),
           const SizedBox(height: 12),
           TextField(
             key: const ValueKey('inline-owner-pin'),
@@ -1538,7 +1539,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
             FilledButton(
                 key: const ValueKey('review-owner-decision'),
                 onPressed: _reviewing ? null : _reviewOwnerDecision,
-                child: Text(_reviewing ? 'Loading…' : 'Review privately'))
+                child: Text(_reviewing ? 'Loading…' : 'Review payout'))
           else ...[
             _dealerReviewDetails(_dealerReview!),
             if (_dealerReview!['reason_required'] == true) ...[
@@ -1950,24 +1951,23 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   Widget _field(
     TextEditingController controller,
     String label, {
+    String? keyName,
     TextInputType? keyboard,
     String? prefix,
+    int maxLines = 1,
     List<TextInputFormatter>? formatters,
     String? Function(String?)? validator,
   }) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: TextFormField(
-          key: ValueKey(label == 'Customer name'
-              ? 'customer-name'
-              : label == 'Mobile number'
-                  ? 'customer-phone'
-                  : 'field-$label'),
+          key: ValueKey(keyName ?? 'field-$label'),
           enabled: _stage == MiniPosCheckoutStage.customerInfo &&
               !_startingPayment &&
               !_hasPendingPayment,
           controller: controller,
           keyboardType: keyboard,
+          maxLines: maxLines,
           inputFormatters: formatters,
           validator: validator,
           textCapitalization: keyboard == TextInputType.phone

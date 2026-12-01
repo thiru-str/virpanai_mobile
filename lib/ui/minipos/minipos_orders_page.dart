@@ -150,6 +150,9 @@ class _MiniPosOrderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = DateTime.tryParse('${order['created_at'] ?? ''}')?.toLocal();
+    final metadata = order['metadata'];
+    final invoiceNo =
+        metadata is Map ? '${metadata['invoice_no'] ?? ''}'.trim() : '';
     final status = '${order['status'] ?? ''}'.toLowerCase();
     final payment = '${order['payment_status'] ?? ''}'.toLowerCase();
     final label = status == 'refunded' || payment == 'refunded'
@@ -199,7 +202,10 @@ class _MiniPosOrderCard extends StatelessWidget {
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.primary)),
                         const SizedBox(height: 7),
-                        Text('${order['end_customer_name'] ?? 'Customer'}',
+                        Text(
+                            invoiceNo.isEmpty
+                                ? '${order['end_customer_phone'] ?? '—'}'
+                                : 'Invoice $invoiceNo',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
