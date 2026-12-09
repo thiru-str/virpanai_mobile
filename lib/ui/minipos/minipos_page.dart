@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:waioz/api/minipos_service.dart';
 import 'package:waioz/ui/minipos/minipos_cart_page.dart';
 import 'package:waioz/ui/minipos/minipos_orders_page.dart';
+import 'package:waioz/ui/minipos/minipos_reports_page.dart';
+import 'package:waioz/ui/minipos/minipos_invoices_page.dart';
 import 'package:waioz/ui/minipos/minipos_settings_page.dart';
 import 'package:waioz/ui/minipos/minipos_temp_cart.dart';
 import 'package:waioz/ui/minipos/minipos_vendor_page.dart';
@@ -192,6 +194,12 @@ class _MiniPosPageState extends State<MiniPosPage> {
                       onOrders: _salesEnabled
                           ? () => _open(const MiniPosOrdersPage())
                           : null,
+                      onReports: _salesEnabled
+                          ? () => _open(const MiniPosReportsPage())
+                          : null,
+                      onInvoices: _salesEnabled
+                          ? () => _open(const MiniPosInvoicesPage())
+                          : null,
                       onSettings: _salesEnabled
                           ? () => _open(const MiniPosSettingsPage())
                           : null,
@@ -205,13 +213,15 @@ class MiniPosHomeContent extends StatelessWidget {
   final String status;
   final bool connected;
   final VoidCallback onVendor;
-  final VoidCallback? onOrders, onSettings;
+  final VoidCallback? onOrders, onReports, onInvoices, onSettings;
   const MiniPosHomeContent({
     super.key,
     required this.status,
     required this.connected,
     required this.onVendor,
     this.onOrders,
+    this.onReports,
+    this.onInvoices,
     this.onSettings,
   });
 
@@ -240,6 +250,14 @@ class MiniPosHomeContent extends StatelessWidget {
                   icon: Icons.assignment_outlined,
                   title: 'Orders',
                   onTap: onOrders),
+              _ActionTile(
+                  icon: Icons.bar_chart_outlined,
+                  title: 'Reports',
+                  onTap: onReports),
+              _ActionTile(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'GST Invoices',
+                  onTap: onInvoices),
               _ActionTile(
                   icon: Icons.settings_outlined,
                   title: 'Settings',
@@ -481,19 +499,23 @@ class _ActionRow extends StatelessWidget {
                 ],
               ]);
         }
-        // Only four tiles: intrinsic sizing keeps each pair aligned while
-        // allowing wrapped labels and accessibility fonts to increase height.
-        return IntrinsicHeight(
-            child:
-                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (var i = 0; i < tiles.length; i++) ...[
-            if (i > 0) const SizedBox(width: 12),
-            Expanded(
+        // Keep two actions per row on phones so adding new actions never makes
+        // the cards too narrow to read or tap.
+        final width = (constraints.maxWidth - 12) / 2;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final tile in tiles)
+              SizedBox(
+                width: width,
                 child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 160),
-                    child: tiles[i])),
+                  constraints: const BoxConstraints(minHeight: 160),
+                  child: tile,
+                ),
+              ),
           ],
-        ]));
+        );
       });
 }
 

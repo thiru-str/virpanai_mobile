@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'dart:typed_data';
 import 'package:waioz/utility/app_config.dart';
 import 'package:waioz/utility/shared_preferences_util.dart';
 
@@ -87,6 +88,20 @@ class MiniPosService {
     try {
       final response = await _dio.delete(path, options: await _options());
       return Map<String, dynamic>.from(response.data as Map);
+    } on DioException catch (error) {
+      _throw(error);
+    }
+  }
+
+  Future<Uint8List> download(String path) async {
+    try {
+      final auth = await _options();
+      final response = await _dio.get<List<int>>(path,
+          options: Options(
+            headers: auth.headers,
+            responseType: ResponseType.bytes,
+          ));
+      return Uint8List.fromList(response.data ?? const <int>[]);
     } on DioException catch (error) {
       _throw(error);
     }

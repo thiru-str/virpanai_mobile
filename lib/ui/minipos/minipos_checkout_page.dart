@@ -71,7 +71,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   bool _startingPayment = false;
   bool _verifyingPayment = false;
   bool _cancellingPayment = false;
-  bool _terms = false;
   bool _showDealerMargins = false;
   String? _quoteToken;
   String? _selectedOfferId;
@@ -479,19 +478,19 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       _paymentMode = mode;
       _selectedOfferId =
           mode == MiniPosPaymentMode.card ? _singleCardOfferId(_offers) : null;
-      _terms = false;
     });
   }
 
-  void _chooseOffer(Map<String, dynamic> offer) {
+  Future<void> _chooseAndSelectOffer(Map<String, dynamic> offer) async {
+    if (_selecting || _selectedOffer != null || _dealerActionRequired) return;
     final profile = '${offer['card_profile']}'.toLowerCase();
     setState(() {
       _profile = profile == 'personal'
           ? MiniPosCardProfile.personal
           : MiniPosCardProfile.corporate;
       _selectedOfferId = '${offer['offer_id']}';
-      _terms = false;
     });
+    await _selectOffer();
   }
 
   Future<bool> _confirmDealerCashback(
@@ -721,7 +720,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     setState(() {
       _selectedOfferId = null;
       _selectedOffer = null;
-      _terms = false;
       _dealerReview = null;
       _ownerPin.clear();
     });
@@ -729,7 +727,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   }
 
   Future<void> _selectOffer() async {
-    if (_selecting || !_terms || _selectedOfferId == null) return;
+    if (_selecting || _selectedOfferId == null) return;
     setState(() => _selecting = true);
     try {
       final data = await _post('minipos/emi/quotes/select', {
@@ -1248,12 +1246,11 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       const SizedBox(height: 4),
       Text(
         switch (_paymentMode) {
-          MiniPosPaymentMode.card =>
-            'Review the card payment amount before continuing.',
+          MiniPosPaymentMode.card => 'Pay the full amount by card.',
           MiniPosPaymentMode.emi =>
-            'Compare interest-bearing monthly payment estimates. The gateway confirms the final bank and EMI plan.',
+            'Choose an EMI plan with interest. Final eligibility is confirmed in the gateway.',
           MiniPosPaymentMode.noCostEmi =>
-            'Compare No Cost EMI estimates. The gateway confirms final eligibility and the EMI plan.',
+            'Choose a No Cost EMI estimate. Final eligibility is confirmed in the gateway.',
         },
         style: const TextStyle(color: Colors.black54),
       ),
@@ -1286,41 +1283,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         ..._emiBankCards(rows)
       else
         for (final offer in rows) _planCard(offer),
-      if (_selectedOffer == null) ...[
-        CheckboxListTile(
-          key: const ValueKey('plan-terms'),
-          contentPadding: EdgeInsets.zero,
-          value: _terms,
-          controlAffinity: ListTileControlAffinity.leading,
-          onChanged: _dealerActionRequired
-              ? null
-              : (value) => setState(() => _terms = value == true),
-          title: Text(switch (_paymentMode) {
-            MiniPosPaymentMode.card =>
-              'The customer confirms the card payment amount and will complete payment in the gateway.',
-            MiniPosPaymentMode.emi =>
-              'The customer understands this is an estimate and will select the final EMI plan in the gateway.',
-            MiniPosPaymentMode.noCostEmi =>
-              'The customer understands that No Cost EMI eligibility and the final plan will be confirmed in the gateway.',
-          }),
-        ),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            key: const ValueKey('confirm-plan'),
-            onPressed: _dealerActionRequired ||
-                    _selecting ||
-                    !_terms ||
-                    _selectedOfferId == null
-                ? null
-                : _selectOffer,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(_selecting ? 'Continuing…' : 'Continue'),
-            ),
-          ),
-        ),
-      ],
     ]);
   }
 
@@ -1328,48 +1290,197 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     final banks = _groupOffersByBank(offers).entries.toList(growable: false);
     return [
       for (var index = 0; index < banks.length; index++)
-        Card(
-          key: ValueKey('emi-bank-${_offerBankName(banks[index].value.first)}'),
-          margin: const EdgeInsets.only(bottom: 10),
-          elevation: 0,
-          color: Colors.white,
-          shape: RoundedRectangleBorder(
-            side: const BorderSide(color: Color(0xFFDCE3E6)),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: ExpansionTile(
-            key: PageStorageKey<String>('emi-bank-${banks[index].key}'),
-            initiallyExpanded: index == 0,
-            leading:
-                Icon(Icons.account_balance_outlined, color: AppColors.primary),
-            title: Text(
-              _offerBankName(banks[index].value.first),
-              style: const TextStyle(fontWeight: FontWeight.w700),
+        Builder(builder: (context) {
+          final bankOffers = banks[index].value;
+          final monthlyValues = bankOffers
+              .map((offer) =>
+                  int.tryParse('${offer['monthly_emi_paise'] ?? ''}'))
+              .whereType<int>()
+              .where((value) => value > 0)
+              .toList(growable: false);
+          final lowestMonthly = monthlyValues.isEmpty
+              ? null
+              : monthlyValues.reduce((a, b) => a < b ? a : b);
+          return Card(
+            key: ValueKey('emi-bank-${_offerBankName(bankOffers.first)}'),
+            margin: const EdgeInsets.only(bottom: 10),
+            elevation: 0,
+            color: Colors.white,
+            shape: RoundedRectangleBorder(
+              side: const BorderSide(color: Color(0xFFDCE3E6)),
+              borderRadius: BorderRadius.circular(14),
             ),
-            subtitle: Text(
-              '${banks[index].value.length} ${banks[index].value.length == 1 ? 'plan' : 'plans'}',
-              style: const TextStyle(color: Colors.black54, fontSize: 12),
-            ),
-            iconColor: AppColors.primary,
-            collapsedIconColor: AppColors.primary,
-            shape: const Border(),
-            collapsedShape: const Border(),
-            tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-            childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
-            children: [
-              for (var offerIndex = 0;
-                  offerIndex < banks[index].value.length;
-                  offerIndex++)
-                _planCard(
-                  banks[index].value[offerIndex],
-                  showBankName: false,
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              key: PageStorageKey<String>('emi-bank-${banks[index].key}'),
+              initiallyExpanded: index == 0,
+              leading: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: .10),
+                  shape: BoxShape.circle,
                 ),
-            ],
-          ),
-        ),
+                child: Icon(Icons.account_balance_outlined,
+                    color: AppColors.primary, size: 21),
+              ),
+              title: Text(
+                _offerBankName(bankOffers.first),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                lowestMonthly == null
+                    ? '${bankOffers.length} ${bankOffers.length == 1 ? 'plan' : 'plans'}'
+                    : 'EMI from ${miniPosMoney(lowestMonthly)} / month',
+                style: const TextStyle(color: Colors.black54, fontSize: 12),
+              ),
+              iconColor: AppColors.primary,
+              collapsedIconColor: AppColors.primary,
+              shape: const Border(),
+              collapsedShape: const Border(),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+              childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              children: [
+                for (final offer in bankOffers)
+                  _planCard(offer, showBankName: false),
+              ],
+            ),
+          );
+        }),
     ];
   }
+
+  Widget _emiPlanTile(Map<String, dynamic> offer) {
+    final id = '${offer['offer_id']}';
+    final selected = id == _selectedOfferId;
+    final months = int.tryParse('${offer['tenure_months'] ?? 0}') ?? 0;
+    final monthly = offer['monthly_emi_paise'];
+    final interestRate = _interestRateText(offer);
+    final cashback = int.tryParse('${offer['cashback_paise'] ?? 0}') ?? 0;
+    final dealerCashback =
+        int.tryParse('${offer['dealer_cashback_paise'] ?? 0}') ?? 0;
+    final disabled = _dealerActionRequired || _selecting;
+
+    return Card(
+      key: ValueKey('offer-$id'),
+      margin: const EdgeInsets.only(bottom: 10),
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(
+          color: selected
+              ? AppColors.primary
+              : AppColors.primary.withValues(alpha: .20),
+          width: selected ? 1.4 : 1,
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Semantics(
+        button: true,
+        label: '$months month EMI plan',
+        child: InkWell(
+          key: ValueKey('use-estimate-$id'),
+          onTap: disabled ? null : () => _chooseAndSelectOffer(offer),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 13, 10, 13),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${miniPosMoney(monthly)} × $months Months',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: ValueKey('offer-info-$id'),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'View payout and charges',
+                      onPressed: () => _showChargeBreakdown(offer),
+                      icon: const Icon(Icons.info_outline, size: 20),
+                    ),
+                    if (_selecting && selected)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 8),
+                        child: SizedBox.square(
+                          dimension: 17,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    else
+                      Icon(Icons.chevron_right_rounded,
+                          color: disabled ? Colors.black26 : AppColors.primary),
+                  ],
+                ),
+                if (interestRate != null)
+                  Text(
+                    'Interest @ $interestRate',
+                    key: ValueKey('interest-badge-$id'),
+                    style: const TextStyle(
+                      color: Colors.black54,
+                      fontSize: 12,
+                    ),
+                  ),
+                if (cashback > 0 || dealerCashback > 0) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      if (cashback > 0) _planBenefitChip('Cashback', cashback),
+                      if (dealerCashback > 0)
+                        _planBenefitChip('Dealer cashback', dealerCashback),
+                    ],
+                  ),
+                ],
+                if (_showDealerMargins) ...[
+                  const SizedBox(height: 8),
+                  _dealerProfitHighlight(id, offer),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _planBenefitChip(String label, int amountPaise) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: AppColors.primary.withValues(alpha: .08),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: AppColors.primary,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              miniPosMoney(amountPaise),
+              style: TextStyle(
+                color: AppColors.primary,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget _planCard(
     Map<String, dynamic> offer, {
@@ -1380,6 +1491,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     final type = _planType(offer);
     final months = int.tryParse('${offer['tenure_months'] ?? 0}') ?? 0;
     final isEmiPlan = months > 0;
+    if (isEmiPlan) return _emiPlanTile(offer);
     final interestRate = _interestRateText(offer);
     final title = type == 'CARD' ? 'Card payment' : '$months-month estimate';
     final planSubtitle =
@@ -1482,22 +1594,23 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
               const SizedBox(height: 10),
               Align(
                 alignment: Alignment.centerRight,
-                child: selected
-                    ? Chip(
-                        key: ValueKey('estimate-selected-$id'),
-                        avatar: const Icon(Icons.check, size: 17),
-                        label: const Text('Selected plan'),
-                        backgroundColor: const Color(0xFFDDEFEF),
-                        side: BorderSide(color: AppColors.primary),
-                      )
-                    : OutlinedButton.icon(
-                        key: ValueKey('use-estimate-$id'),
-                        onPressed: _dealerActionRequired
-                            ? null
-                            : () => _chooseOffer(offer),
-                        icon: const Icon(Icons.check_circle_outline, size: 18),
-                        label: const Text('Select Plan'),
-                      ),
+                child: OutlinedButton.icon(
+                  key: ValueKey('use-estimate-$id'),
+                  onPressed: _dealerActionRequired || _selecting
+                      ? null
+                      : () => _chooseAndSelectOffer(offer),
+                  icon: _selecting && selected
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.check_circle_outline, size: 18),
+                  label: Text(_selecting && selected
+                      ? 'Selecting…'
+                      : type == 'CARD'
+                          ? 'Continue'
+                          : 'Select Plan'),
+                ),
               ),
             ],
           ],
@@ -1665,6 +1778,38 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     );
   }
 
+  Widget _breakdownSummarySection({
+    required String title,
+    required List<Widget> children,
+    Key? key,
+  }) =>
+      Container(
+        key: key,
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: .72),
+          border: Border.all(
+            color: AppColors.primary.withValues(alpha: .16),
+          ),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                color: AppColors.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 7),
+            ...children,
+          ],
+        ),
+      );
+
   Widget _dealerProfitHighlight(
     String offerId,
     Map<String, dynamic> offer, {
@@ -1821,7 +1966,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                             color: AppColors.primary, size: 22),
                       ),
                       Expanded(
-                        child: Text('Payment breakdown',
+                        child: Text('Payment summary',
                             style: Theme.of(sheetContext)
                                 .textTheme
                                 .titleLarge
@@ -1888,43 +2033,57 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                               'Dealer cashback',
                               offer['dealer_cashback_paise'],
                             ),
-                          const Divider(height: 28),
-                          _summaryRow(
-                            'Purchase cost',
-                            _dealerCostPaise(offer),
-                            masked: !revealProfit,
-                            valueKey: ValueKey(
-                              'purchase-cost-value-${offer['offer_id']}',
-                            ),
+                          const SizedBox(height: 14),
+                          _breakdownSummarySection(
+                            key: const ValueKey('payout-summary-section'),
+                            title: 'Payout summary',
+                            children: [
+                              _summaryRow(
+                                'Purchase cost',
+                                _dealerCostPaise(offer),
+                                masked: !revealProfit,
+                                valueKey: ValueKey(
+                                  'purchase-cost-value-${offer['offer_id']}',
+                                ),
+                              ),
+                              _summaryRow(
+                                'Final payout',
+                                offer['final_dealer_payout_paise'] ??
+                                    offer['quoted_dealer_payout_paise'] ??
+                                    offer['dealer_payout_paise'],
+                                strong: true,
+                              ),
+                              _dealerProfitHighlight(
+                                'breakdown-${offer['offer_id']}',
+                                offer,
+                                label: 'Your profit',
+                                revealed: revealProfit,
+                                onVisibilityPressed: () async {
+                                  if (revealProfit) {
+                                    setSheetState(() => revealProfit = false);
+                                    return;
+                                  }
+                                  if (await _verifyProfitPin() &&
+                                      sheetContext.mounted) {
+                                    setSheetState(() => revealProfit = true);
+                                  }
+                                },
+                              ),
+                            ],
                           ),
-                          _summaryRow(
-                            'Final payout',
-                            offer['final_dealer_payout_paise'] ??
-                                offer['quoted_dealer_payout_paise'] ??
-                                offer['dealer_payout_paise'],
-                            strong: true,
+                          const SizedBox(height: 12),
+                          _breakdownSummarySection(
+                            key: const ValueKey('charges-summary-section'),
+                            title: 'Charges summary',
+                            children: [
+                              _summaryRow('Convenience fee',
+                                  _convenienceFeePaise(offer)),
+                              _summaryRow(
+                                'Platform fee (GST inclusive)',
+                                offer['gowelmart_margin_paise'],
+                              ),
+                            ],
                           ),
-                          _dealerProfitHighlight(
-                            'breakdown-${offer['offer_id']}',
-                            offer,
-                            label: 'Your profit',
-                            revealed: revealProfit,
-                            onVisibilityPressed: () async {
-                              if (revealProfit) {
-                                setSheetState(() => revealProfit = false);
-                                return;
-                              }
-                              if (await _verifyProfitPin() &&
-                                  sheetContext.mounted) {
-                                setSheetState(() => revealProfit = true);
-                              }
-                            },
-                          ),
-                          const Divider(height: 28),
-                          _summaryRow(
-                              'Convenience fee', _convenienceFeePaise(offer)),
-                          _summaryRow('Platform fee (GST inclusive)',
-                              offer['gowelmart_margin_paise']),
                         ]),
                       ),
                     ),

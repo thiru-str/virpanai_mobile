@@ -170,6 +170,7 @@ void main() {
           if (path == 'minipos/emi/quotes/select') {
             expect(body['card_profile'], 'corporate');
             expect(body['offer_id'], 'corporate:18');
+            expect(body['terms_accepted'], true);
             return {
               'quote_token': 'frozen-token',
               'frozen': true,
@@ -272,14 +273,14 @@ void main() {
     await tester.tap(_paymentModeLabel('Finance'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('offer-corporate:3')), findsNothing);
-    await _reveal(tester, find.text('18-month estimate'));
-    expect(find.text('18-month estimate'), findsOneWidget);
+    await _reveal(tester, find.textContaining('× 18 Months'));
+    expect(find.textContaining('× 18 Months'), findsOneWidget);
     expect(find.text('18 month estimate'), findsNothing);
-    expect(find.text('17.00% p.a.'), findsWidgets);
+    expect(find.text('Interest @ 17.00% p.a.'), findsWidgets);
     expect(find.byKey(const ValueKey('interest-badge-corporate:18')),
         findsOneWidget);
-    await _reveal(tester, find.text('24-month estimate'));
-    expect(find.text('24-month estimate'), findsOneWidget);
+    await _reveal(tester, find.textContaining('× 24 Months'));
+    expect(find.textContaining('× 24 Months'), findsOneWidget);
     expect(find.textContaining('Card number'), findsNothing);
     expect(tester.takeException(), isNull);
     // The hidden Personal projection and unsupported rows are not mixed into
@@ -302,6 +303,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(
         find.byKey(const ValueKey('charge-breakdown-drawer')), findsOneWidget);
+    expect(find.text('Payment summary'), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('payout-summary-section')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('charges-summary-section')), findsOneWidget);
+    expect(find.text('Payout summary'), findsOneWidget);
+    expect(find.text('Charges summary'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('charge-breakdown-drawer')),
@@ -391,7 +399,7 @@ void main() {
     expect(find.byKey(const ValueKey('offer-corporate:18')), findsNothing);
     expect(
       find.text(
-          'The customer understands that No Cost EMI eligibility and the final plan will be confirmed in the gateway.'),
+          'Choose a No Cost EMI estimate. Final eligibility is confirmed in the gateway.'),
       findsOneWidget,
     );
     await tester.tap(_paymentModeLabel('Finance'));
@@ -399,12 +407,9 @@ void main() {
 
     await _reveal(
         tester, find.byKey(const ValueKey('use-estimate-corporate:18')));
+    expect(find.byKey(const ValueKey('plan-terms')), findsNothing);
+    expect(find.byKey(const ValueKey('confirm-plan')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('use-estimate-corporate:18')));
-    await _reveal(tester, find.byKey(const ValueKey('plan-terms')));
-    await tester.tap(find.byKey(const ValueKey('plan-terms')));
-    await _reveal(tester, find.byKey(const ValueKey('confirm-plan')));
-    expect(find.text('Continue'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('confirm-plan')));
     await tester.pumpAndSettle();
 
     expect(find.text('Customer info'), findsOneWidget);
@@ -530,9 +535,9 @@ void main() {
         expect(confirmations.last['reason_tag'], 'ageing_stock');
       }
       expect(find.byKey(const ValueKey('owner-approval')), findsNothing);
-      await _revealUp(tester,
-          find.byKey(const ValueKey('estimate-selected-corporate:card')));
-      expect(find.text('Selected plan'), findsOneWidget);
+      await _revealUp(
+          tester, find.byKey(const ValueKey('use-estimate-corporate:card')));
+      expect(find.text('Continue'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
@@ -554,6 +559,7 @@ void main() {
           if (path == 'minipos/emi/quotes/select') {
             expect(body['offer_id'], 'corporate:card');
             expect(body['card_profile'], 'corporate');
+            expect(body['terms_accepted'], true);
             return {
               'quote_token': 'card-frozen-token',
               'frozen': true,
@@ -585,21 +591,14 @@ void main() {
     ));
 
     await tester.pumpAndSettle();
-    expect(find.text('Review the card payment amount before continuing.'),
-        findsOneWidget);
+    expect(find.text('Pay the full amount by card.'), findsOneWidget);
     await _reveal(
-        tester, find.byKey(const ValueKey('estimate-selected-corporate:card')));
-    expect(find.text('Selected plan'), findsOneWidget);
+        tester, find.byKey(const ValueKey('use-estimate-corporate:card')));
+    expect(find.text('Continue'), findsOneWidget);
     expect(find.text('Select Plan'), findsNothing);
-    await _reveal(tester, find.byKey(const ValueKey('plan-terms')));
-    expect(
-      find.text(
-          'The customer confirms the card payment amount and will complete payment in the gateway.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const ValueKey('plan-terms')));
-    await _reveal(tester, find.byKey(const ValueKey('confirm-plan')));
-    await tester.tap(find.byKey(const ValueKey('confirm-plan')));
+    expect(find.byKey(const ValueKey('plan-terms')), findsNothing);
+    expect(find.byKey(const ValueKey('confirm-plan')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('use-estimate-corporate:card')));
     await tester.pumpAndSettle();
 
     expect(find.text('Customer info'), findsOneWidget);
@@ -971,8 +970,8 @@ void main() {
         find.byKey(const ValueKey('dealer-margin-visibility')), findsOneWidget);
     expect(find.text('Axis Credit Card - EMI'), findsOneWidget);
     expect(find.text('BOB Credit Card - EMI'), findsOneWidget);
-    expect(find.text('1 plan'), findsNWidgets(2));
-    expect(find.text('14.00% p.a.'), findsOneWidget);
+    expect(find.textContaining('EMI from ₹'), findsNWidgets(2));
+    expect(find.text('Interest @ 14.00% p.a.'), findsOneWidget);
     expect(find.byKey(const ValueKey('interest-badge-corporate:axis:9')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('offer-info-corporate:axis:9')),
@@ -984,44 +983,39 @@ void main() {
     await tester.tap(find.text('BOB Credit Card - EMI'));
     await tester.pumpAndSettle();
     await _reveal(tester, find.byKey(const ValueKey('offer-corporate:bob:12')));
-    expect(find.text('15.00% p.a.'), findsOneWidget);
+    expect(find.text('Interest @ 15.00% p.a.'), findsOneWidget);
     expect(find.byKey(const ValueKey('interest-badge-corporate:bob:12')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('offer-info-corporate:bob:12')),
         findsOneWidget);
-    expect(find.text('Select Plan'), findsNWidgets(2));
+    expect(find.text('Select Plan'), findsNothing);
     final axisPlanCard = tester.widget<Card>(
       find.byKey(const ValueKey('offer-corporate:axis:9')),
     );
     final bobPlanCard = tester.widget<Card>(
       find.byKey(const ValueKey('offer-corporate:bob:12')),
     );
-    expect(axisPlanCard.color, Colors.transparent);
-    expect(bobPlanCard.color, Colors.transparent);
+    expect(axisPlanCard.color, Colors.white);
+    expect(bobPlanCard.color, Colors.white);
     expect((axisPlanCard.shape! as RoundedRectangleBorder).side,
         isNot(BorderSide.none));
     expect((bobPlanCard.shape! as RoundedRectangleBorder).side,
         isNot(BorderSide.none));
     expect((axisPlanCard.shape! as RoundedRectangleBorder).side.color,
         (bobPlanCard.shape! as RoundedRectangleBorder).side.color);
-    final axisInterestBadge = tester.widget<Container>(
+    final axisInterestBadge = tester.widget<Text>(
       find.byKey(const ValueKey('interest-badge-corporate:axis:9')),
     );
-    final bobInterestBadge = tester.widget<Container>(
+    final bobInterestBadge = tester.widget<Text>(
       find.byKey(const ValueKey('interest-badge-corporate:bob:12')),
     );
-    final axisBadgeDecoration = axisInterestBadge.decoration! as BoxDecoration;
-    final bobBadgeDecoration = bobInterestBadge.decoration! as BoxDecoration;
-    expect(axisBadgeDecoration.color, bobBadgeDecoration.color);
-    expect(axisBadgeDecoration.border, bobBadgeDecoration.border);
+    expect(axisInterestBadge.style?.color, bobInterestBadge.style?.color);
+    expect(axisInterestBadge.style?.fontSize, bobInterestBadge.style?.fontSize);
 
     await _revealUp(
         tester, find.byKey(const ValueKey('use-estimate-corporate:axis:9')));
-    await tester
-        .tap(find.byKey(const ValueKey('use-estimate-corporate:axis:9')));
-    await tester.pump();
-    expect(find.byKey(const ValueKey('estimate-selected-corporate:axis:9')),
-        findsOneWidget);
+    expect(find.byKey(const ValueKey('plan-terms')), findsNothing);
+    expect(find.byKey(const ValueKey('confirm-plan')), findsNothing);
 
     await _revealUp(tester, _paymentModeLabel('No Cost EMI'));
     await tester.tap(_paymentModeLabel('No Cost EMI'));
@@ -1029,8 +1023,8 @@ void main() {
     expect(find.byKey(const ValueKey('offer-corporate:axis:9')), findsNothing);
     expect(
         find.byKey(const ValueKey('offer-corporate:axis:3')), findsOneWidget);
-    expect(find.byKey(const ValueKey('estimate-selected-corporate:axis:3')),
-        findsNothing);
+    expect(find.byKey(const ValueKey('use-estimate-corporate:axis:3')),
+        findsOneWidget);
     expect(find.text('Axis Credit Card - EMI'), findsOneWidget);
     expect(find.text('BOB Credit Card - EMI'), findsOneWidget);
 

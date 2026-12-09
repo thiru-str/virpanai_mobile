@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:waioz/api/minipos_service.dart';
 import 'package:waioz/ui/minipos/minipos_widgets.dart';
+import 'package:waioz/ui/minipos/minipos_invoice_download.dart';
 import 'package:waioz/utility/app_colors.dart';
 import 'package:waioz/utility/image_fallback_widget.dart';
 
@@ -18,8 +19,10 @@ class MiniPosOrderDetailPage extends StatefulWidget {
 
 class _MiniPosOrderDetailPageState extends State<MiniPosOrderDetailPage> {
   Map<String, dynamic>? _order;
+  Map<String, dynamic>? _invoice;
   bool _loading = true;
   bool _verifying = false;
+  bool _downloadingInvoice = false;
   String? _error;
 
   @override
@@ -37,13 +40,45 @@ class _MiniPosOrderDetailPageState extends State<MiniPosOrderDetailPage> {
     try {
       final data =
           await MiniPosService.instance.get('minipos/orders/${widget.orderId}');
-      if (mounted)
-        setState(() => _order = Map<String, dynamic>.from(data['order']));
+      Map<String, dynamic>? invoice;
+      try {
+        final invoiceData = await MiniPosService.instance.get(
+            'minipos/invoices',
+            query: {'order_id': widget.orderId, 'limit': 1, 'offset': 0});
+        final invoices = List<Map<String, dynamic>>.from(
+            invoiceData['invoices'] ?? const []);
+        if (invoices.isNotEmpty) invoice = invoices.first;
+      } catch (error) {
+        // An invoice configuration/download issue must not hide order details.
+        debugPrint('[EMI POS invoice] Failed to load invoice: $error');
+      }
+      if (mounted) {
+        setState(() {
+          _order = Map<String, dynamic>.from(data['order']);
+          _invoice = invoice;
+        });
+      }
     } catch (error) {
       debugPrint('[MiniPOS order] Failed to load order: $error');
       if (mounted) setState(() => _error = error.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _downloadInvoice() async {
+    final invoice = _invoice;
+    if (invoice == null || _downloadingInvoice) return;
+    setState(() => _downloadingInvoice = true);
+    try {
+      final saved = await downloadMiniPosInvoicePdf(invoice);
+      if (saved && mounted) {
+        miniPosMessage(context, 'GST invoice downloaded successfully.');
+      }
+    } catch (error) {
+      if (mounted) miniPosMessage(context, error);
+    } finally {
+      if (mounted) setState(() => _downloadingInvoice = false);
     }
   }
 
@@ -189,6 +224,31 @@ class _MiniPosOrderDetailPageState extends State<MiniPosOrderDetailPage> {
                   )),
             ],
           ])),
+          if (_invoice != null) ...[
+            _title('GST invoice'),
+            _card(
+                child: Column(children: [
+              _detailRow('Invoice No.', '${_invoice!['invoice_number']}'),
+              _detailRow(
+                  'Platform fee', miniPosMoney(_invoice!['total_paise'])),
+              _detailRow(
+                  'GST included', miniPosMoney(_invoice!['total_tax_paise'])),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _downloadingInvoice ? null : _downloadInvoice,
+                  icon: _downloadingInvoice
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.download_outlined),
+                  label: const Text('Download GST invoice'),
+                ),
+              ),
+            ])),
+          ],
         ]);
   }
 

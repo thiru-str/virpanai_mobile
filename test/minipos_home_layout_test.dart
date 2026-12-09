@@ -44,6 +44,8 @@ void main() {
             connected: connected,
             onVendor: onVendor ?? () {},
             onOrders: connected ? onAction ?? () {} : null,
+            onReports: connected ? onAction ?? () {} : null,
+            onInvoices: connected ? onAction ?? () {} : null,
             onSettings: connected ? onAction ?? () {} : null,
           ),
         ),
@@ -63,7 +65,12 @@ void main() {
           expect(find.text('Vendor'), findsOneWidget);
           expect(find.text('Products'), findsNothing);
           expect(find.text('Vendor details'), findsNothing);
-          for (final title in ['Orders', 'Settings']) {
+          for (final title in [
+            'Orders',
+            'Reports',
+            'GST Invoices',
+            'Settings'
+          ]) {
             await tester.scrollUntilVisible(find.text(title), 120,
                 scrollable: find.byType(Scrollable).first);
             await tester.pumpAndSettle();
@@ -111,13 +118,13 @@ void main() {
     var taps = 0;
     await showHome(tester, const Size(320, 568), 2, 'active',
         onAction: () => taps++);
-    for (final title in ['Orders', 'Settings']) {
+    for (final title in ['Orders', 'Reports', 'GST Invoices', 'Settings']) {
       await tester.scrollUntilVisible(find.text(title), 120);
       await tester.pumpAndSettle();
       await tester.tap(find.text(title));
       await tester.pumpAndSettle();
     }
-    expect(taps, 2);
+    expect(taps, 4);
     expect(tester.takeException(), isNull);
   });
 }
