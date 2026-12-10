@@ -71,6 +71,9 @@ dependencies:
   flutter_local_notifications: ^17.0.0
   path_provider: ^2.1.3
   file_saver: ^0.4.0
+  # Required by the PDF preview image decoder (older 4.0.x lacks decodeLazy).
+  archive: ^4.7.1
+  printing: ^5.15.1
   package_info_plus: ^4.0.0
   app_links: ^6.4.0
   share_plus: ^7.0.1

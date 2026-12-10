@@ -83,6 +83,23 @@ Map<String, dynamic> _bankOffer(
       'annual_interest_bps': annualInterestBps,
     };
 
+Map<String, dynamic> _cardlessOffer(
+  String providerId,
+  String providerName,
+  int months,
+  int annualInterestBps,
+) =>
+    {
+      ..._offer('corporate', 'LOW_COST', months),
+      'offer_id': 'corporate:cardless:$providerId:$months',
+      'provider_bank_id': providerId,
+      'bank_code': providerId.toUpperCase(),
+      'provider_bank_name': providerName,
+      'provider_plan_label': '$providerName - Cardless EMI',
+      'provider_payment_method': 'cardless_emi',
+      'annual_interest_bps': annualInterestBps,
+    };
+
 Future<void> _reveal(WidgetTester tester, Finder finder) async {
   for (var i = 0; i < 20 && finder.evaluate().isEmpty; i++) {
     await tester.drag(find.byKey(const ValueKey('minipos-checkout-list')),
@@ -242,14 +259,14 @@ void main() {
     expect(
       paymentModeSelector.segments.map((segment) => segment.value).toList(),
       const [
-        MiniPosPaymentMode.noCostEmi,
+        MiniPosPaymentMode.finance,
         MiniPosPaymentMode.emi,
         MiniPosPaymentMode.card,
       ],
     );
-    expect(_paymentModeLabel('Cards'), findsOneWidget);
+    expect(_paymentModeLabel('Card'), findsOneWidget);
     expect(_paymentModeLabel('Finance'), findsOneWidget);
-    expect(_paymentModeLabel('No Cost EMI'), findsOneWidget);
+    expect(_paymentModeLabel('EMI'), findsOneWidget);
     expect(find.byKey(const ValueKey('offer-corporate:card')), findsOneWidget);
     expect(find.byKey(const ValueKey('offer-personal:card')), findsNothing);
     expect(find.byKey(const ValueKey('offer-corporate:18')), findsNothing);
@@ -270,9 +287,9 @@ void main() {
     await tester.pump();
     expect(find.text('Shopkeeper profit margin'), findsNothing);
 
-    await tester.tap(_paymentModeLabel('Finance'));
+    await tester.tap(_paymentModeLabel('EMI'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('offer-corporate:3')), findsNothing);
+    expect(find.byKey(const ValueKey('offer-corporate:3')), findsOneWidget);
     await _reveal(tester, find.textContaining('× 18 Months'));
     expect(find.textContaining('× 18 Months'), findsOneWidget);
     expect(find.text('18 month estimate'), findsNothing);
@@ -386,24 +403,22 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('dealer-margin-visibility')));
     await tester.pumpAndSettle();
     await _verifyProfitPin(tester);
-    expect(find.text('Shopkeeper profit margin'), findsNWidgets(2));
-    expect(find.text('₹1,973.00 (5.25%)'), findsNWidgets(2));
+    expect(find.text('Shopkeeper profit margin'), findsNWidgets(3));
+    expect(find.text('₹1,973.00 (5.25%)'), findsNWidgets(3));
     await tester.tap(find.byKey(const ValueKey('dealer-margin-visibility')));
     await tester.pump();
     expect(find.text('Shopkeeper profit margin'), findsNothing);
 
-    await _revealUp(tester, _paymentModeLabel('No Cost EMI'));
-    await tester.tap(_paymentModeLabel('No Cost EMI'));
+    await _revealUp(tester, _paymentModeLabel('EMI'));
+    await tester.tap(_paymentModeLabel('EMI'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('offer-corporate:3')), findsOneWidget);
-    expect(find.byKey(const ValueKey('offer-corporate:18')), findsNothing);
+    expect(find.byKey(const ValueKey('offer-corporate:18')), findsOneWidget);
     expect(
       find.text(
-          'Choose a No Cost EMI estimate. Final eligibility is confirmed in the gateway.'),
+          'Choose from No Cost EMI and Card EMI estimates. Final eligibility is confirmed in the gateway.'),
       findsOneWidget,
     );
-    await tester.tap(_paymentModeLabel('Finance'));
-    await tester.pumpAndSettle();
 
     await _reveal(
         tester, find.byKey(const ValueKey('use-estimate-corporate:18')));
@@ -650,13 +665,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('hosted-emi-unavailable')), findsNothing);
-    await tester.tap(_paymentModeLabel('Finance'));
+    await tester.tap(_paymentModeLabel('EMI'));
     await tester.pumpAndSettle();
-    await _reveal(
-        tester, find.byKey(const ValueKey('interest-bearing-emi-empty')));
+    await _reveal(tester, find.byKey(const ValueKey('hosted-emi-unavailable')));
     expect(
       find.text(
-          'No interest-bearing EMI estimate is available right now. Try Card or No Cost EMI.'),
+          'EMI plans are not available for this payment right now. You can continue with Card payment.'),
       findsOneWidget,
     );
     final discountAction = find.byKey(const ValueKey('dealer-cashback-action'));
@@ -674,8 +688,8 @@ void main() {
     expect(tester.widget<IconButton>(marginAction).onPressed, isNull);
     expect(find.byKey(const ValueKey('offer-corporate:card')), findsNothing);
     expect(find.byKey(const ValueKey('offer-corporate:3')), findsNothing);
-    await _revealUp(tester, _paymentModeLabel('Cards'));
-    await tester.tap(_paymentModeLabel('Cards'));
+    await _revealUp(tester, _paymentModeLabel('Card'));
+    await tester.tap(_paymentModeLabel('Card'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('hosted-emi-unavailable')), findsNothing);
     expect(find.byKey(const ValueKey('offer-corporate:card')), findsOneWidget);
@@ -711,9 +725,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('payout-override')), findsNothing);
     await _reveal(tester, find.byKey(const ValueKey('payment-mode-selector')));
-    expect(_paymentModeLabel('Cards'), findsOneWidget);
+    expect(_paymentModeLabel('Card'), findsOneWidget);
     expect(_paymentModeLabel('Finance'), findsOneWidget);
-    expect(_paymentModeLabel('No Cost EMI'), findsOneWidget);
+    expect(_paymentModeLabel('EMI'), findsOneWidget);
     final discountAction = find.byKey(const ValueKey('dealer-cashback-action'));
     final marginAction = find.byKey(const ValueKey('dealer-margin-visibility'));
     expect(tester.getCenter(marginAction).dx,
@@ -721,12 +735,12 @@ void main() {
     expect((tester.widget<IconButton>(discountAction).icon as Icon).icon,
         Icons.card_giftcard_rounded);
     expect(tester.widget<IconButton>(discountAction).onPressed, isNotNull);
-    await tester.tap(_paymentModeLabel('Finance'));
+    await tester.tap(_paymentModeLabel('EMI'));
     await tester.pumpAndSettle();
     expect(tester.widget<IconButton>(discountAction).onPressed, isNotNull);
     await _reveal(tester, find.byKey(const ValueKey('offer-corporate:18')));
-    await _revealUp(tester, _paymentModeLabel('No Cost EMI'));
-    await tester.tap(_paymentModeLabel('No Cost EMI'));
+    await _revealUp(tester, _paymentModeLabel('EMI'));
+    await tester.tap(_paymentModeLabel('EMI'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('offer-corporate:3')), findsOneWidget);
     expect(tester.widget<IconButton>(discountAction).onPressed, isNotNull);
@@ -779,7 +793,7 @@ void main() {
     final action = find.byKey(const ValueKey('dealer-cashback-action'));
     expect(action, findsOneWidget);
     expect(tester.widget<IconButton>(action).onPressed, isNotNull);
-    await tester.tap(_paymentModeLabel('No Cost EMI'));
+    await tester.tap(_paymentModeLabel('EMI'));
     await tester.pumpAndSettle();
     expect(tester.widget<IconButton>(action).onPressed, isNotNull);
     expect(
@@ -940,6 +954,7 @@ void main() {
       _bankOffer('bob', 'BOB Credit Card - EMI', 12, 1500),
       _bankOffer('axis', 'Axis Credit Card - EMI', 3, 1400),
       _bankOffer('bob', 'BOB Credit Card - EMI', 6, 1500),
+      _cardlessOffer('homecredit', 'Home Credit', 6, 1800),
     ];
 
     await tester.pumpWidget(MaterialApp(
@@ -963,7 +978,7 @@ void main() {
 
     expect(
         find.byKey(const ValueKey('dealer-margin-visibility')), findsOneWidget);
-    await tester.tap(_paymentModeLabel('Finance'));
+    await tester.tap(_paymentModeLabel('EMI'));
     await tester.pumpAndSettle();
 
     expect(
@@ -971,7 +986,7 @@ void main() {
     expect(find.text('Axis Credit Card - EMI'), findsOneWidget);
     expect(find.text('BOB Credit Card - EMI'), findsOneWidget);
     expect(find.textContaining('EMI from ₹'), findsNWidgets(2));
-    expect(find.text('Interest @ 14.00% p.a.'), findsOneWidget);
+    expect(find.text('Interest @ 14.00% p.a.'), findsNWidgets(2));
     expect(find.byKey(const ValueKey('interest-badge-corporate:axis:9')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('offer-info-corporate:axis:9')),
@@ -983,7 +998,7 @@ void main() {
     await tester.tap(find.text('BOB Credit Card - EMI'));
     await tester.pumpAndSettle();
     await _reveal(tester, find.byKey(const ValueKey('offer-corporate:bob:12')));
-    expect(find.text('Interest @ 15.00% p.a.'), findsOneWidget);
+    expect(find.text('Interest @ 15.00% p.a.'), findsNWidgets(2));
     expect(find.byKey(const ValueKey('interest-badge-corporate:bob:12')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('offer-info-corporate:bob:12')),
@@ -1017,10 +1032,11 @@ void main() {
     expect(find.byKey(const ValueKey('plan-terms')), findsNothing);
     expect(find.byKey(const ValueKey('confirm-plan')), findsNothing);
 
-    await _revealUp(tester, _paymentModeLabel('No Cost EMI'));
-    await tester.tap(_paymentModeLabel('No Cost EMI'));
+    await _revealUp(tester, _paymentModeLabel('EMI'));
+    await tester.tap(_paymentModeLabel('EMI'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('offer-corporate:axis:9')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('offer-corporate:axis:9')), findsOneWidget);
     expect(
         find.byKey(const ValueKey('offer-corporate:axis:3')), findsOneWidget);
     expect(find.byKey(const ValueKey('use-estimate-corporate:axis:3')),
@@ -1033,7 +1049,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('dealer-margin-visibility')));
     await tester.pumpAndSettle();
     await _verifyProfitPin(tester);
-    expect(find.text('Shopkeeper profit margin'), findsNWidgets(2));
+    expect(find.text('Shopkeeper profit margin'), findsNWidgets(4));
+
+    await _revealUp(tester, _paymentModeLabel('Finance'));
+    await tester.tap(_paymentModeLabel('Finance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Home Credit'), findsOneWidget);
+    expect(find.byKey(const ValueKey('offer-corporate:cardless:homecredit:6')),
+        findsOneWidget);
+    expect(find.text('Axis Credit Card - EMI'), findsNothing);
+    expect(find.text('BOB Credit Card - EMI'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

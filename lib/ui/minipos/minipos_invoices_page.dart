@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:waioz/api/minipos_service.dart';
 import 'package:waioz/ui/minipos/minipos_invoice_download.dart';
+import 'package:waioz/ui/minipos/minipos_invoice_view_page.dart';
 import 'package:waioz/ui/minipos/minipos_widgets.dart';
 import 'package:waioz/utility/app_colors.dart';
 
@@ -80,6 +81,13 @@ class _MiniPosInvoicesPageState extends State<MiniPosInvoicesPage> {
       if (mounted) setState(() => _downloading = null);
     }
   }
+
+  Future<void> _view(Map<String, dynamic> invoice) =>
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => MiniPosInvoiceViewPage(invoice: invoice),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) => MiniPosScaffold(
@@ -191,20 +199,31 @@ class _MiniPosInvoicesPageState extends State<MiniPosInvoicesPage> {
         const SizedBox(height: 14),
         const Divider(height: 1, color: Color(0xFFE5E7EC)),
         const SizedBox(height: 10),
+        Text('Includes GST ${miniPosMoney(invoice['total_tax_paise'])}',
+            style: const TextStyle(fontSize: 12, color: Colors.black54)),
+        const SizedBox(height: 10),
         Row(children: [
           Expanded(
-              child: Text(
-                  'Includes GST ${miniPosMoney(invoice['total_tax_paise'])}',
-                  style: const TextStyle(fontSize: 12, color: Colors.black54))),
-          TextButton.icon(
-            onPressed: _downloading == null ? () => _download(invoice) : null,
-            icon: _downloading == id
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.download_outlined, size: 18),
-            label: const Text('Download PDF'),
+            child: OutlinedButton.icon(
+              key: ValueKey('view-invoice-$id'),
+              onPressed: () => _view(invoice),
+              icon: const Icon(Icons.visibility_outlined, size: 18),
+              label: const Text('View invoice'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton.icon(
+              key: ValueKey('download-invoice-$id'),
+              onPressed: _downloading == null ? () => _download(invoice) : null,
+              icon: _downloading == id
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.download_outlined, size: 18),
+              label: const Text('Download'),
+            ),
           ),
         ]),
       ]),

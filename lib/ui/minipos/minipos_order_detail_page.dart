@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:waioz/api/minipos_service.dart';
 import 'package:waioz/ui/minipos/minipos_widgets.dart';
 import 'package:waioz/ui/minipos/minipos_invoice_download.dart';
+import 'package:waioz/ui/minipos/minipos_invoice_view_page.dart';
 import 'package:waioz/utility/app_colors.dart';
 import 'package:waioz/utility/image_fallback_widget.dart';
 
@@ -80,6 +81,14 @@ class _MiniPosOrderDetailPageState extends State<MiniPosOrderDetailPage> {
     } finally {
       if (mounted) setState(() => _downloadingInvoice = false);
     }
+  }
+
+  Future<void> _viewInvoice() async {
+    final invoice = _invoice;
+    if (invoice == null) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => MiniPosInvoiceViewPage(invoice: invoice),
+    ));
   }
 
   Future<void> _verify() async {
@@ -234,19 +243,30 @@ class _MiniPosOrderDetailPageState extends State<MiniPosOrderDetailPage> {
               _detailRow(
                   'GST included', miniPosMoney(_invoice!['total_tax_paise'])),
               const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _downloadingInvoice ? null : _downloadInvoice,
-                  icon: _downloadingInvoice
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.download_outlined),
-                  label: const Text('Download GST invoice'),
+              Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('view-gst-invoice'),
+                    onPressed: _viewInvoice,
+                    icon: const Icon(Icons.visibility_outlined, size: 18),
+                    label: const Text('View invoice'),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('download-gst-invoice'),
+                    onPressed: _downloadingInvoice ? null : _downloadInvoice,
+                    icon: _downloadingInvoice
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.download_outlined, size: 18),
+                    label: const Text('Download'),
+                  ),
+                ),
+              ]),
             ])),
           ],
         ]);

@@ -16,7 +16,7 @@ import 'package:waioz/utility/app_colors.dart';
 
 enum MiniPosCardProfile { corporate, personal }
 
-enum MiniPosPaymentMode { card, emi, noCostEmi }
+enum MiniPosPaymentMode { finance, emi, card }
 
 enum MiniPosCheckoutStage { review, customerInfo }
 
@@ -97,13 +97,16 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       _appOrderId != null && _paymentSessionId != null;
   List<Map<String, dynamic>> get _visibleOffers => _offers.where((row) {
         final type = _planType(row);
+        final providerMethod = _providerPaymentMethod(row);
         final isConservativeProfile =
             '${row['card_profile']}'.toLowerCase() == 'corporate';
         if (!isConservativeProfile) return false;
         return switch (_paymentMode) {
+          MiniPosPaymentMode.finance =>
+            type != 'CARD' && providerMethod == 'cardless_emi',
+          MiniPosPaymentMode.emi =>
+            type != 'CARD' && providerMethod != 'cardless_emi',
           MiniPosPaymentMode.card => type == 'CARD',
-          MiniPosPaymentMode.emi => type != 'CARD' && type != 'NO_COST',
-          MiniPosPaymentMode.noCostEmi => type == 'NO_COST',
         };
       }).toList(growable: false);
 
@@ -419,6 +422,15 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     if (value == 'NO_COST' || value == 'NO_COST_EMI') return 'NO_COST';
     if (value == 'LOW_COST' || value == 'LOW_COST_EMI') return 'LOW_COST';
     return 'BANK_EMI';
+  }
+
+  String _providerPaymentMethod(Map<String, dynamic> offer) {
+    final value =
+        '${offer['provider_payment_method'] ?? ''}'.trim().toLowerCase();
+    if (value == 'cardless_emi') return value;
+    if (value == 'debit_card_emi') return value;
+    if (value == 'credit_card_emi') return value;
+    return _planType(offer) == 'CARD' ? 'card' : 'credit_card_emi';
   }
 
   String _offerBankName(Map<String, dynamic> offer) {
@@ -1144,13 +1156,11 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
               key: const ValueKey('payment-mode-selector'),
               segments: const [
                 ButtonSegment(
-                    value: MiniPosPaymentMode.noCostEmi,
-                    label: FittedBox(
-                        fit: BoxFit.scaleDown, child: Text('No Cost EMI'))),
+                    value: MiniPosPaymentMode.finance, label: Text('Finance')),
                 ButtonSegment(
-                    value: MiniPosPaymentMode.emi, label: Text('Finance')),
+                    value: MiniPosPaymentMode.emi, label: Text('EMI')),
                 ButtonSegment(
-                    value: MiniPosPaymentMode.card, label: Text('Cards')),
+                    value: MiniPosPaymentMode.card, label: Text('Card')),
               ],
               selected: {_paymentMode},
               style: ButtonStyle(
@@ -1179,9 +1189,9 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   Widget _planList() {
     final rows = _visibleOffers;
     if (rows.isEmpty) {
-      if (_paymentMode == MiniPosPaymentMode.emi) {
+      if (_paymentMode == MiniPosPaymentMode.finance) {
         return Container(
-          key: const ValueKey('interest-bearing-emi-empty'),
+          key: const ValueKey('cardless-emi-empty'),
           width: double.infinity,
           margin: const EdgeInsets.symmetric(vertical: 16),
           padding: const EdgeInsets.all(16),
@@ -1199,13 +1209,13 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                   color: AppColors.primary, size: 28),
               const SizedBox(height: 8),
               const Text(
-                'No interest-bearing EMI plans',
+                'No Finance plans',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
               const Text(
-                'No interest-bearing EMI estimate is available right now. Try Card or No Cost EMI.',
+                'No Cardless EMI plan is available right now. You can try EMI or Card.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.black54),
               ),
@@ -1235,9 +1245,9 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         child: Text(switch (_paymentMode) {
           MiniPosPaymentMode.card => 'Card payment is not available right now.',
           MiniPosPaymentMode.emi =>
-            'No interest-bearing EMI plan is available for this payment.',
-          MiniPosPaymentMode.noCostEmi =>
-            'No Cost EMI is not available for this payment.',
+            'No EMI plan is available for this payment.',
+          MiniPosPaymentMode.finance =>
+            'No Cardless EMI plan is available for this payment.',
         }),
       );
     }
@@ -1248,9 +1258,9 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         switch (_paymentMode) {
           MiniPosPaymentMode.card => 'Pay the full amount by card.',
           MiniPosPaymentMode.emi =>
-            'Choose an EMI plan with interest. Final eligibility is confirmed in the gateway.',
-          MiniPosPaymentMode.noCostEmi =>
-            'Choose a No Cost EMI estimate. Final eligibility is confirmed in the gateway.',
+            'Choose from No Cost EMI and Card EMI estimates. Final eligibility is confirmed in the gateway.',
+          MiniPosPaymentMode.finance =>
+            'Choose a Cardless EMI estimate. Final eligibility is confirmed in the gateway.',
         },
         style: const TextStyle(color: Colors.black54),
       ),
