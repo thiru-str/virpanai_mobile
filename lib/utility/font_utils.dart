@@ -8,6 +8,10 @@ class FontUtils {
 
   static String? apiPrimaryFont;
   static String? apiSecondaryFont;
+  static const _bundledFonts = {
+    'CircularStd', 'Gabarito', 'CormorantGaramond',
+    'Archivo', 'SofiaSans', 'SofiaSansExtraCondensed',
+  };
 
   /// Update fonts from API
   static void updateFonts({String? primaryFont, String? secondaryFont}) {
@@ -23,6 +27,16 @@ class FontUtils {
     double letterSpacing = 0.0,
     TextDecoration decoration = TextDecoration.none,
   }) {
+    if (apiPrimaryFont != null && _bundledFonts.contains(apiPrimaryFont)) {
+      return TextStyle(
+        fontFamily: apiPrimaryFont,
+        fontWeight: fontWeight,
+        fontSize: fontSize,
+        color: color,
+        letterSpacing: letterSpacing,
+        decoration: decoration,
+      );
+    }
     if (apiPrimaryFont != null &&
         GoogleFonts.asMap().containsKey(apiPrimaryFont)) {
       return GoogleFonts.getFont(
@@ -52,6 +66,16 @@ class FontUtils {
     double letterSpacing = 0.0,
     TextDecoration decoration = TextDecoration.none,
   }) {
+    if (apiSecondaryFont != null && _bundledFonts.contains(apiSecondaryFont)) {
+      return TextStyle(
+        fontFamily: apiSecondaryFont,
+        fontWeight: fontWeight,
+        fontSize: fontSize,
+        color: color,
+        letterSpacing: letterSpacing,
+        decoration: decoration,
+      );
+    }
     if (apiSecondaryFont != null &&
         GoogleFonts.asMap().containsKey(apiSecondaryFont)) {
       return GoogleFonts.getFont(

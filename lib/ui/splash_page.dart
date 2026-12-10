@@ -2,20 +2,18 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/svg.dart';
 import 'package:waioz/api/api_service.dart';
 import 'package:waioz/ui/bottom_nav_page.dart';
 import 'package:waioz/ui/soft_update_bottom_sheet.dart';
 import 'package:waioz/ui/welcome_page.dart';
 import 'package:waioz/utility/app_assets.dart';
-import 'package:waioz/utility/app_colors.dart';
+import 'package:waioz/utility/app_config.dart';
 import 'package:waioz/utility/page_route_utils.dart';
 
 import '../api/push_notification_service.dart';
 import '../model/public_detail_model.dart';
 import '../utility/shared_preferences_util.dart';
 
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../utility/version_utils.dart';
 import 'force_update_page.dart';
@@ -40,9 +38,11 @@ class _SplashPageState extends State<SplashPage>
   void initState() {
     super.initState();
 
-    Future.microtask(() async {
-      await PushNotificationService().initialize(context);
-    });
+    if (AppConfig.pushNotificationsEnabled) {
+      Future.microtask(() async {
+        await PushNotificationService().initialize(context);
+      });
+    }
 
     // Initialize animation controller
     _controller = AnimationController(
@@ -66,16 +66,17 @@ class _SplashPageState extends State<SplashPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.primary,
+      backgroundColor: const Color(0xFFFFF8F9),
       body: Stack(
         children: [
           Center(
             child: ScaleTransition(
               scale: _animation,
-              child: SvgPicture.asset(
-                AppAssets.app_logo,
-                height: 120,
-                width: 158,
+              child: Image.asset(
+                AppAssets.app_logo_wide,
+                height: 100,
+                width: 280,
+                fit: BoxFit.contain,
               ),
             ),
           ),

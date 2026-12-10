@@ -29,6 +29,7 @@ class ProductPage extends StatefulWidget {
 
   /// Opens the list already searched for this text (a "results/<text>" link).
   final String initialQuery;
+  final String heading;
 
   const ProductPage(
       {super.key,
@@ -36,7 +37,8 @@ class ProductPage extends StatefulWidget {
       this.isFromBrand = false,
       this.collectionId = '',
       this.tagId = '',
-      this.initialQuery = ''});
+      this.initialQuery = '',
+      this.heading = ''});
 
   @override
   State<ProductPage> createState() => _ProductPageState();
@@ -192,7 +194,7 @@ class _ProductPageState extends State<ProductPage> {
         floatingActionButton: const FloatingCart(),
         floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
         appBar: CommonHeaderAppBar(
-          title: AppStrings.product,
+          title: widget.heading.isNotEmpty ? widget.heading : 'Shop',
           onBackTap: () {
             Navigator.of(context).pop();
           },
@@ -343,7 +345,9 @@ class _ProductPageState extends State<ProductPage> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2.0),
                 child: Text(
-                  AppStrings.all_product,
+                  widget.heading.isNotEmpty
+                      ? '${filteredProducts.length} styles'
+                      : AppStrings.all_product,
                   style: UiTypography.cardTitle().copyWith(
                     fontSize: 20,
                     height: 1.25,

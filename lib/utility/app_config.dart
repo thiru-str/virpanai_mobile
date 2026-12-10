@@ -1,14 +1,10 @@
 import 'package:flutter/foundation.dart';
 
 class AppConfig {
-  static const String appName = 'VirpanAi';
-  // LOCAL (marketplace-v1.6.0 review): pointing at the local backend on :9000.
-  // iOS Simulator: http://localhost:9000/
-  // Android Emulator: http://10.0.2.2:9000/
-  // Physical device (same WiFi): http://<your-Mac-LAN-ip>:9000/
-  static const String baseUrl = 'http://localhost:9000/';
-  // static const String baseUrl = 'https://virpanai.dev.api.waioz.com/';
-  // static const String baseUrl = 'https://virpanai.api.waioz.com/';
+  static const String appName = 'Trylo India';
+  // Supply the isolated preview or tenant API at build time. Never commit a
+  // localhost endpoint or silently connect this merchant app to another store.
+  static const String baseUrl = String.fromEnvironment('TRYLO_API_URL');
   // The store's website serves resized WebP at /_next/image for files on its
   // CDN. Empty = this build loads originals (still decoded at display size).
   static const String imageOptimiserBase = '';
@@ -16,7 +12,9 @@ class AppConfig {
 
   // Stands in for a missing product or category picture. A merchant branch sets
   // its logo here (bundled in images/). Empty = the generic no-image mark.
-  static const String placeholderLogo = '';
+  static const String placeholderLogo = 'images/app_logo_wide.png';
+  // Enable after Trylo's own Firebase app has been configured.
+  static const bool pushNotificationsEnabled = false;
 
   // AppHeaderBasket1 sets the wide logo on a white plate, so any logo reads on
   // any brand colour. Turn off for a logo drawn to sit on the bar.
@@ -25,8 +23,7 @@ class AppConfig {
   static const String publishableKeyStripe =
       'pk_test_51QjKGFC5ZYai6Al85lKNzizk9i1E4ViPFg98dC4VECB9cEYPidOj6Pig2orwg1SKVGDndepP8McSJ4jPhnxhEIKj00aaPJefmb';
   static const String razorPayKey = 'rzp_test_YRkMaoYHJhpYjV';
-  static const String newRelicAndroidAppToken =
-      'AAfe6ba68624d91d5091778f1274d4d7db35d8eefb-NRMA';
+  static const String newRelicAndroidAppToken = '';
   static const String newRelicIosAppToken = '';
 
   static String get newRelicAppToken {

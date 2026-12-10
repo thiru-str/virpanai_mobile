@@ -1,4 +1,3 @@
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -71,6 +70,17 @@ class RedirectUtils {
     final redirectData = layoutData.redirectData;
     if (redirectData == null) return;
 
+    final categoryId = redirectData.redirectSearchData?.category ?? '';
+    if (redirectData.redirectType == AppStrings.reDirectSearch &&
+        categoryId.isNotEmpty &&
+        (layoutData.title ?? '').isNotEmpty) {
+      PageRouteUtils.pushWithSlide(
+        context,
+        ProductPage(categoryId: categoryId, heading: layoutData.title!),
+      );
+      return;
+    }
+
     handleContentRedirectViewAll(
       context: context,
       redirectData: redirectData,
@@ -83,7 +93,7 @@ class RedirectUtils {
 
     PageRouteUtils.pushWithFade(
       context,
-      ProductPage(categoryId: categoryId),
+      ProductPage(categoryId: categoryId, heading: layoutData.title ?? ''),
     );
   }
 

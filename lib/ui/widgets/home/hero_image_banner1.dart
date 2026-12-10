@@ -33,7 +33,7 @@ class HeroImageBanner1 extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
           child: SizedBox(
-            height: 220,
+            height: 248,
             width: double.infinity,
             child: Stack(
               children: [
@@ -41,6 +41,7 @@ class HeroImageBanner1 extends StatelessWidget {
                   child: merchImageOrFallback(
                     content.layoutBannerImage ?? '',
                     fit: BoxFit.cover,
+                    alignment: Alignment.centerRight,
                   ),
                 ),
                 Positioned.fill(
@@ -84,26 +85,30 @@ class HeroImageBanner1 extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: FontUtils.primaryFontStyle(
-                          fontSize: 28,
+                          fontSize: 26,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
                         ),
                       ),
                       const SizedBox(height: 14),
-                      Container(
-                        height: 40,
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: cmsCard(context, Colors.white),
-                          borderRadius: BorderRadius.circular(22),
-                        ),
-                        child: Text(
-                          ctaLabel,
-                          style: FontUtils.primaryFontStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: cmsCardText(context, const Color(0xFF0B0B0B)),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          height: 40,
+                          width: 150,
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: cmsCard(context, Colors.white),
+                            borderRadius: BorderRadius.circular(22),
+                          ),
+                          child: Text(
+                            ctaLabel,
+                            style: FontUtils.primaryFontStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: cmsCardText(context, const Color(0xFF0B0B0B)),
+                            ),
                           ),
                         ),
                       ),

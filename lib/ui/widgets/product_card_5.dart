@@ -138,7 +138,7 @@ class _ProductCard5State extends State<ProductCard5> {
                         .copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
-                if (hasDiscount && orig != null) ...[
+                if (hasDiscount) ...[
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
@@ -151,26 +151,6 @@ class _ProductCard5State extends State<ProductCard5> {
                     ),
                   ),
                 ],
-              ],
-            ),
-
-            const SizedBox(height: 6),
-
-            // Subtle rating
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.star, size: 13, color: Color(0xFFF5A623)),
-                const SizedBox(width: 3),
-                Text(
-                  '4.5',
-                  style: UiTypography.cardMeta(color: AppColors.textColor50),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  '(23)',
-                  style: UiTypography.cardMeta(color: AppColors.textColor50),
-                ),
               ],
             ),
 

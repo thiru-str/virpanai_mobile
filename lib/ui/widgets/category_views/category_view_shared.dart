@@ -72,7 +72,7 @@ void openCategory(BuildContext context, ProductCategory c) {
       SubCategoryPage(categoryTitle: c.name ?? '', productCategory: children),
     );
   } else {
-    PageRouteUtils.pushWithFade(context, ProductPage(categoryId: c.id ?? ''));
+    PageRouteUtils.pushWithFade(context, ProductPage(categoryId: c.id ?? '', heading: c.name ?? ''));
   }
 }
 
@@ -80,7 +80,7 @@ void openCategory(BuildContext context, ProductCategory c) {
 void openCategoryProducts(BuildContext context, ProductCategory c) {
   PageRouteUtils.pushWithFade(
     context,
-    ProductPage(categoryId: categoryTreeIds(c).join(',')),
+    ProductPage(categoryId: categoryTreeIds(c).join(','), heading: c.name ?? ''),
   );
 }
 

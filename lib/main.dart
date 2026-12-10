@@ -22,7 +22,6 @@ import 'package:waioz/utility/font_utils.dart';
 import 'package:waioz/utility/shared_preferences_util.dart';
 
 import '../ui/splash_page.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'api/api_service.dart';
@@ -73,8 +72,10 @@ Future<void> main() async {
     // Initialize the currency symbol cache
     await CurrencyUtil.initializeCurrencySymbol(currencySymbol);
 
-    await Firebase.initializeApp();
-    FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundMessageHandler);
+    if (AppConfig.pushNotificationsEnabled) {
+      await Firebase.initializeApp();
+      FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundMessageHandler);
+    }
 
     // Render immediately using cached config (if present), then refresh in background.
     final PublicDetailsResponse? cachedPublicDetails =
@@ -221,6 +222,7 @@ class HomeScreen extends StatelessWidget {
   }
 
   final ThemeData theme = ThemeData(
+    fontFamily: 'Archivo',
     scaffoldBackgroundColor: Colors.white,
     splashFactory: InkRipple.splashFactory,
     pageTransitionsTheme: const PageTransitionsTheme(

@@ -1,109 +1,69 @@
-import 'dart:math';
-
-import 'package:waioz/utility/store_image.dart';
 import 'package:flutter/material.dart';
-import 'package:waioz/utility/app_colors.dart';
 import 'package:waioz/utility/image_fallback_widget.dart';
+import 'package:waioz/utility/store_image.dart';
 import 'package:waioz/utility/ui_typography.dart';
 
+/// A photograph-led category cover. The label stays readable over every image.
 class CategoryCard extends StatelessWidget {
   final String imagePath;
   final String title;
   final VoidCallback onTap;
 
   const CategoryCard({
-    Key? key,
+    super.key,
     required this.imagePath,
     required this.title,
     required this.onTap,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Semantics(
+      button: true,
+      label: title,
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          margin: const EdgeInsets.all(8.0),
-          decoration: BoxDecoration(
-            color: Colors.white, // Set the background to white
-            borderRadius:
-                BorderRadius.circular(16.0), // Adjusted for rounded corners
-            border: Border.all(color: const Color(0xFFE5E7EC)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.05),
-                blurRadius: 18,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
+          margin: const EdgeInsets.all(6),
+          height: 194,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16)),
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              ClipRRect(
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(16.0),
-                  topRight: Radius.circular(16.0),
+              imagePath.isNotEmpty
+                  ? StoreImage(
+                      imageUrl: imagePath,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => const ColoredBox(color: Color(0xFFF6EFF1)),
+                      errorWidget: (_, __, ___) => const ImageFallbackWidget(),
+                    )
+                  : const ImageFallbackWidget(),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.center,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Color(0xB8000000)],
+                  ),
                 ),
-                child: imagePath.isNotEmpty
-                    ? StoreImage(
-                        imageUrl: imagePath,
-                        height: 140, // Adjusted image height
-                        width: double.infinity, // Take full width
-                        fit: BoxFit.cover,
-                        // a soft tile, not a blank card, while the picture loads
-                        placeholder: (context, url) => Container(
-                          height: 140,
-                          color: NoImageMark.surface,
-                        ),
-                        errorWidget: (context, url, error) =>
-                            const ImageFallbackWidget(
-                          w: double.infinity,
-                          h: 140,
-                        ), // Fill the card space
-                      )
-                    : Container(
-                        height: 140,
-                        width: double.infinity,
-                        color: NoImageMark.surface,
-                        child: const ImageFallbackWidget(
-                          w: 140,
-                          h: 140,
-                        ), // Placeholder background
-                      ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8.0),
+              Positioned(
+                left: 14,
+                right: 14,
+                bottom: 14,
                 child: Text(
                   title,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: UiTypography.cardTitle(color: Colors.black87)
-                      .copyWith(fontSize: 14),
+                  style: UiTypography.cardTitle(color: Colors.white)
+                      .copyWith(fontSize: 17, height: 1.1),
                 ),
               ),
             ],
           ),
         ),
       ),
-    );
-  }
-
-  /// Generates a color with the given base color and opacity.
-  Color generateBackgroundColor(Color baseColor, double opacity) {
-    return baseColor.withOpacity(opacity);
-  }
-
-  /// Generates a random color.
-  Color generateRandomColor() {
-    Random random = Random();
-    return Color.fromARGB(
-      255, // Full alpha (no transparency)
-      random.nextInt(256), // Red value
-      random.nextInt(256), // Green value
-      random.nextInt(256), // Blue value
     );
   }
 }

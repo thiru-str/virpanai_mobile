@@ -21,6 +21,7 @@ Widget merchImageOrFallback(
   BoxFit? fallbackFit,
   double? width,
   double? height,
+  Alignment alignment = Alignment.center,
 }) {
   ImageFallbackWidget fallback() =>
       ImageFallbackWidget(h: height, w: width, fit: fallbackFit ?? fit);
@@ -30,6 +31,7 @@ Widget merchImageOrFallback(
     fit: fit,
     width: width,
     height: height,
+    alignment: alignment,
     errorWidget: (_, __, ___) => fallback(),
   );
 }
@@ -116,7 +118,7 @@ class HomeMerchSectionHeader extends StatelessWidget {
               style: FontUtils.primaryFontStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w500,
-                color: titleColor.withOpacity(0.55),
+                color: titleColor.withValues(alpha: 0.55),
               ),
             ),
           );
@@ -145,7 +147,7 @@ class HomeMerchSectionHeader extends StatelessWidget {
                 padding:
                     const EdgeInsets.only(left: 14, right: 10, top: 8, bottom: 8),
                 decoration: BoxDecoration(
-                  color: accent.withOpacity(0.10),
+                  color: accent.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Row(
