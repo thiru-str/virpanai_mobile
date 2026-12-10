@@ -83,10 +83,8 @@ Future<void> main() async {
 
     await ExtensionsUtil.refresh();
 
-    // LOCAL-DEV FIX: refresh the publishable key from the *current* backend
-    // BEFORE the first store call. Otherwise a key cached from a different
-    // backend (e.g. dev) is sent to localhost and rejected with
-    // "valid publishable key is required". Revert alongside the local baseUrl.
+    // Refresh the publishable key for the configured store before the first
+    // store call, so a key cached from another installation is not reused.
     await _bootstrapPublicDetails();
     final PublicDetailsResponse? publicDetails =
         await SharedPreferencesUtil().getPublicDetails() ?? cachedPublicDetails;

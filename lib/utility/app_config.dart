@@ -19,10 +19,11 @@ class AppConfig {
   // AppHeaderBasket1 sets the wide logo on a white plate, so any logo reads on
   // any brand colour. Turn off for a logo drawn to sit on the bar.
   static const bool headerLogoOnPlate = true;
-  static const String googleApiKey = 'AIzaSyBYqO1N5Rr6fnLeOz4fxSPcPwHy77CNe_c';
+  static const String googleApiKey = String.fromEnvironment('TRYLO_GOOGLE_API_KEY');
   static const String publishableKeyStripe =
-      'pk_test_51QjKGFC5ZYai6Al85lKNzizk9i1E4ViPFg98dC4VECB9cEYPidOj6Pig2orwg1SKVGDndepP8McSJ4jPhnxhEIKj00aaPJefmb';
-  static const String razorPayKey = 'rzp_test_YRkMaoYHJhpYjV';
+      String.fromEnvironment('TRYLO_STRIPE_PUBLISHABLE_KEY');
+  static const String razorPayKey =
+      String.fromEnvironment('TRYLO_RAZORPAY_KEY');
   static const String newRelicAndroidAppToken = '';
   static const String newRelicIosAppToken = '';
 
@@ -43,8 +44,4 @@ class AppConfig {
 
   static bool get isNewRelicEnabled => newRelicAppToken.isNotEmpty;
 
-  // store test keys here
-  /*static const String publishableKeyStripe = 'pk_test_51QjKGFC5ZYai6Al85lKNzizk9i1E4ViPFg98dC4VECB9cEYPidOj6Pig2orwg1SKVGDndepP8McSJ4jPhnxhEIKj00aaPJefmb';
-  static const String razorPayKey = 'rzp_test_TWZQg4tf6e1Tqs';
-  */
 }
