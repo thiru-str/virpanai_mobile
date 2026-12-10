@@ -45,7 +45,7 @@ class ProductEditorialRail1 extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           SizedBox(
-            height: 380,
+            height: 350,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),

@@ -7,13 +7,12 @@ import 'package:waioz/utility/ui_typography.dart';
 import '../../model/product_response.dart';
 import '../../utility/currency_util.dart';
 
-/// ProductCard5 — "Minimal"
-/// Clean single image, generous whitespace, title, price and a subtle
-/// text-only rating. No borders, no heavy shadows — airy and understated.
+/// ProductCard5 — an image-led listing card with a clear purchase action.
 class ProductCard5 extends StatefulWidget {
   final Product product;
   final VoidCallback onTapCard;
   final VoidCallback? onTapFavorite;
+  final VoidCallback? onAddToCart;
   final bool isFavorite;
 
   const ProductCard5({
@@ -21,6 +20,7 @@ class ProductCard5 extends StatefulWidget {
     required this.product,
     required this.onTapCard,
     this.onTapFavorite,
+    this.onAddToCart,
     this.isFavorite = false,
   }) : super(key: key);
 
@@ -66,6 +66,8 @@ class _ProductCard5State extends State<ProductCard5> {
         : null;
 
     final hasDiscount = (orig != null && calc != null && orig > calc);
+    final hasOptions = (product.variants?.length ?? 0) > 1 ||
+        (product.options ?? []).any((option) => (option.values?.length ?? 0) > 1);
 
     return GestureDetector(
       onTap: widget.onTapCard,
@@ -114,13 +116,16 @@ class _ProductCard5State extends State<ProductCard5> {
 
             const SizedBox(height: 10),
 
-            // Title
-            Text(
-              product.title ?? '',
-              style: UiTypography.cardTitle(color: AppColors.textColor)
-                  .copyWith(fontSize: 14, fontWeight: FontWeight.w500, height: 1.25),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            // Reserve the same two-line slot for every product in the grid.
+            SizedBox(
+              height: 36,
+              child: Text(
+                product.title ?? '',
+                style: UiTypography.cardTitle(color: AppColors.textColor)
+                    .copyWith(fontSize: 14, fontWeight: FontWeight.w600, height: 1.25),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
 
             const SizedBox(height: 6),
@@ -154,6 +159,27 @@ class _ProductCard5State extends State<ProductCard5> {
               ],
             ),
 
+            if (widget.onAddToCart != null) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 36,
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: widget.onAddToCart,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    side: BorderSide(color: AppColors.primary),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: Text(
+                    hasOptions ? 'Choose options' : 'Add to cart',
+                    maxLines: 1,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 6),
           ],
         ),

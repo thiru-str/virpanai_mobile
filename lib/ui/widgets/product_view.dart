@@ -138,6 +138,7 @@ class _ProductViewState extends State<ProductView> {
           product: widget.product,
           onTapCard: widget.onTapCard,
           onTapFavorite: widget.onTapFavorite,
+          onAddToCart: widget.onAddToCart,
           isFavorite: widget.isFavorite,
         );
 

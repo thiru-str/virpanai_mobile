@@ -34,12 +34,14 @@ class AddStepper extends StatelessWidget {
   final VoidCallback onInc;
   final VoidCallback onDec;
   final Color accent;
+  final bool expanded;
   const AddStepper({
     super.key,
     required this.count,
     required this.onInc,
     required this.onDec,
     this.accent = kAccentInk,
+    this.expanded = false,
   });
 
   @override
@@ -48,21 +50,27 @@ class AddStepper extends StatelessWidget {
       return GestureDetector(
         onTap: onInc,
         child: Container(
+          width: expanded ? double.infinity : null,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(9),
             border: Border.all(color: cmsAccent(context, accent)),
           ),
           child: Text('ADD',
+              textAlign: TextAlign.center,
               style: FontUtils.primaryFontStyle(
                   fontSize: 11, fontWeight: FontWeight.w800, color: cmsAccent(context, accent))),
         ),
       );
     }
     return Container(
+      width: expanded ? double.infinity : null,
       decoration:
           BoxDecoration(color: cmsAccent(context, accent), borderRadius: BorderRadius.circular(9)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
+      child: Row(
+        mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisAlignment: expanded ? MainAxisAlignment.spaceBetween : MainAxisAlignment.start,
+        children: [
         _btn(context, Icons.remove, onDec),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2),

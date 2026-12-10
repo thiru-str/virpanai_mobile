@@ -4,6 +4,10 @@ import 'package:waioz/utility/app_colors.dart';
 import 'package:waioz/utility/image_fallback_widget.dart';
 import '../../api/api_service.dart';
 import 'package:waioz/model/product_response.dart' as ProductResponse;
+import 'package:waioz/ui/bottom_nav_page.dart';
+import 'package:waioz/ui/widgets/login_prompt.dart';
+import 'package:waioz/utility/app_utils.dart';
+import 'package:waioz/utility/font_utils.dart';
 
 import '../../utility/cart_optimistic.dart';
 import '../../utility/cart_store.dart';
@@ -26,6 +30,7 @@ class _ProductQuickViewSheetState extends State<ProductQuickViewSheet> {
   ProductResponse.Variant? selectedVariant;
   String? selectedVariantId;
   Map<String, ProductResponse.Value?> selectedOptions = {};
+  bool loadFailed = false;
 
   @override
   void initState() {
@@ -34,76 +39,61 @@ class _ProductQuickViewSheetState extends State<ProductQuickViewSheet> {
   }
 
   Future<void> fetchProduct() async {
-    final apiService = ApiService();
-    final response = await apiService.productDetail(context, widget.productId);
-    setState(() {
-      product = response.product;
-    });
-    if ((product?.options ?? []).isNotEmpty) {
-      for (var option in product!.options!) {
-        final firstValue = (option.values != null && option.values!.isNotEmpty)
-            ? option.values!.first
-            : null;
-        if (option.id != null) {
-          selectedOptions[option.id!] = firstValue;
+    try {
+      final response = await ApiService().productDetail(context, widget.productId);
+      if (!mounted) return;
+      final loaded = response.product;
+      setState(() {
+        product = loaded;
+        loadFailed = loaded == null;
+        selectedOptions.clear();
+        final firstVariant = loaded?.variants?.firstOrNull;
+        for (final option in loaded?.options ?? const <ProductResponse.ProductOption>[]) {
+          if (option.id == null) continue;
+          final value = (firstVariant?.options ?? const <ProductResponse.Value>[])
+              .where((value) => value.optionId == option.id).firstOrNull;
+          if (value != null) selectedOptions[option.id!] = value;
         }
-      }
+        selectedVariant = firstVariant;
+        selectedVariantId = firstVariant?.id;
+      });
+    } catch (_) {
+      if (mounted) setState(() => loadFailed = true);
     }
-    updateVariant();
   }
 
-  // void updateVariant() {
-  //   if (product == null) return;
-  //   for (final variant in product!.variants!) {
-  //     final variantOptionIds = variant.options!.map((opt) => opt.id).toSet();
-  //     final selectedOptionIds =
-  //         selectedOptions.values.map((optVal) => optVal?.id).toSet();
-
-  //     final isMatch = selectedOptionIds.length == variantOptionIds.length &&
-  //         variantOptionIds.containsAll(selectedOptionIds);
-
-  //     if (isMatch) {
-  //       setState(() {
-  //         selectedVariant = variant;
-  //         selectedVariantId = variant.id;
-  //       });
-  //       break;
-  //     }
-  //   }
-  // }
-  void updateVariant() {
-    if (product?.variants == null) return;
-
-    for (final variant in product!.variants ?? []) {
-      final variantOptionIds = (variant.options ?? [])
-          .map((opt) => opt.id)
-          .whereType<String>()
-          .toSet();
-
-      final selectedOptionIds = selectedOptions.values
-          .map((optVal) => optVal?.id)
-          .whereType<String>()
-          .toSet();
-
-      final isMatch = selectedOptionIds.length == variantOptionIds.length &&
-          variantOptionIds.containsAll(selectedOptionIds);
-
-      if (isMatch) {
-        setState(() {
-          selectedVariant = variant;
-          selectedVariantId = variant.id;
-        });
-        break;
+  void chooseValue(String optionId, ProductResponse.Value value) {
+    final variants = product?.variants ?? const <ProductResponse.Variant>[];
+    final proposed = {...selectedOptions, optionId: value};
+    bool hasValues(ProductResponse.Variant variant, Iterable<ProductResponse.Value?> values) =>
+        values.whereType<ProductResponse.Value>().every((selected) =>
+            (variant.options ?? const <ProductResponse.Value>[]).any((v) => v.id == selected.id));
+    final exact = variants.where((variant) => hasValues(variant, proposed.values)).firstOrNull;
+    final fallback = variants.where((variant) => hasValues(variant, [value])).firstOrNull;
+    final chosen = exact ?? fallback;
+    if (chosen == null) return;
+    setState(() {
+      selectedVariant = chosen;
+      selectedVariantId = chosen.id;
+      if (exact != null) {
+        selectedOptions = proposed;
+      } else {
+        selectedOptions = {
+          for (final option in product?.options ?? const <ProductResponse.ProductOption>[])
+            if (option.id != null)
+              for (final chosenValue in chosen.options ?? const <ProductResponse.Value>[])
+                if (chosenValue.optionId == option.id) option.id!: chosenValue,
+        };
       }
-    }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return DraggableScrollableSheet(
-      initialChildSize: 0.85,
-      minChildSize: 0.4,
-      maxChildSize: 0.85,
+      initialChildSize: 0.78,
+      minChildSize: 0.48,
+      maxChildSize: 0.93,
       expand: false,
       builder: (context, scrollController) {
         return Stack(
@@ -111,26 +101,34 @@ class _ProductQuickViewSheetState extends State<ProductQuickViewSheet> {
             Container(
               decoration: const BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
-              // Remove bottom padding here since the button will overlap
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
               child: product == null
-                  ? const Center(child: CircularProgressIndicator())
+                  ? Center(child: loadFailed
+                      ? TextButton(onPressed: () { setState(() => loadFailed = false); fetchProduct(); },
+                          child: const Text('Could not load options. Try again'))
+                      : CircularProgressIndicator(color: AppColors.primary))
                   : SingleChildScrollView(
                       controller: scrollController,
-                      // Add padding at the bottom of the scrollable content
-                      padding: const EdgeInsets.only(
-                          bottom: 100), // Matches button height
+                      padding: const EdgeInsets.only(bottom: 110),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Center(child: Container(width: 42, height: 4,
+                            decoration: BoxDecoration(color: const Color(0xFFD9D0D5),
+                              borderRadius: BorderRadius.circular(3)))),
+                          const SizedBox(height: 18),
+                          Text('Choose your options',
+                            style: FontUtils.primaryFontStyle(fontSize: 19,
+                              fontWeight: FontWeight.w700, color: AppColors.textColor)),
+                          const SizedBox(height: 16),
                           buildImageSection(),
                           const SizedBox(height: 16),
                           Text(
                             product?.title ?? '',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 16),
+                            style: FontUtils.primaryFontStyle(
+                                fontWeight: FontWeight.w700, fontSize: 16),
                           ),
                           const SizedBox(height: 8),
                           buildPrice(),
@@ -141,51 +139,48 @@ class _ProductQuickViewSheetState extends State<ProductQuickViewSheet> {
                     ),
             ),
             Positioned(
-              bottom: 16, // Adjust this value as needed
-              left: 16,
-              right: 16,
-              child: Container(
-                // Remove the white background container if not needed
+              bottom: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(top: false, child: Container(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+                decoration: const BoxDecoration(color: Colors.white,
+                  border: Border(top: BorderSide(color: Color(0xFFF0EAED)))),
                 child: Row(
                   children: [
                     Container(
-                      width: 80,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      height: 48,
                       decoration: BoxDecoration(
-                        border: Border.all(color: Colors.grey),
-                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFE1D8DC)),
+                        borderRadius: BorderRadius.circular(11),
                       ),
-                      child: DropdownButton<int>(
-                        value: selectedQuantity,
-                        isExpanded: true,
-                        underline: Container(),
-                        onChanged: (value) =>
-                            setState(() => selectedQuantity = value ?? 0),
-                        items: List.generate(10, (i) => i + 1)
-                            .map((qty) => DropdownMenuItem(
-                                value: qty, child: Text('$qty')))
-                            .toList(),
-                      ),
+                      child: Row(children: [
+                        IconButton(onPressed: selectedQuantity > 1
+                            ? () => setState(() => selectedQuantity--) : null,
+                          icon: const Icon(Icons.remove, size: 17)),
+                        Text('$selectedQuantity', style: FontUtils.primaryFontStyle(
+                          fontSize: 14, fontWeight: FontWeight.w700)),
+                        IconButton(onPressed: selectedQuantity < 10
+                            ? () => setState(() => selectedQuantity++) : null,
+                          icon: const Icon(Icons.add, size: 17)),
+                      ]),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(child: buildAddToCartButton()),
+                    const SizedBox(width: 12),
+                    Expanded(child: SizedBox(height: 48, child: buildAddToCartButton())),
                   ],
                 ),
-              ),
+              )),
             ),
-            // Your close button remains the same
             Positioned(
-              top: 8,
-              right: 12,
+              top: 12,
+              right: 16,
               child: GestureDetector(
                 onTap: () => Navigator.of(context).pop(),
                 child: Container(
                   decoration: const BoxDecoration(
                     shape: BoxShape.circle,
                     color: Colors.white,
-                    boxShadow: [
-                      BoxShadow(color: Colors.black26, blurRadius: 4)
-                    ],
+                    boxShadow: [BoxShadow(color: Color(0x18000000), blurRadius: 8)],
                   ),
                   padding: const EdgeInsets.all(8),
                   child: const Icon(Icons.close, size: 20),
@@ -200,20 +195,23 @@ class _ProductQuickViewSheetState extends State<ProductQuickViewSheet> {
 
   Widget buildImageSection() {
     return SizedBox(
-      height: 250,
+      height: 190,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: product?.images?.length ?? 0,
         separatorBuilder: (_, __) => const SizedBox(width: 10),
         itemBuilder: (_, index) {
-          return Container(
-            width: 180,
-            decoration: BoxDecoration(color: Colors.grey.shade200),
-            child: StoreImage(
-              imageUrl: product!.images![index].url!,
-              fit: BoxFit.cover,
-              errorWidget: (context, url, error) => const ImageFallbackWidget(
-                w: 180,
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              width: 145,
+              color: const Color(0xFFF7F3F5),
+              child: StoreImage(
+                imageUrl: product!.images![index].url ?? '',
+                fit: BoxFit.cover,
+                errorWidget: (context, url, error) => const ImageFallbackWidget(
+                  w: 145,
+                ),
               ),
             ),
           );
@@ -223,14 +221,13 @@ class _ProductQuickViewSheetState extends State<ProductQuickViewSheet> {
   }
 
   Widget buildPrice() {
-    final price =
-        selectedVariant?.calculatedPrice?.rawCalculatedAmount?.value ?? '0';
+    final price = selectedVariant?.calculatedPrice?.calculatedAmount?.toString() ?? '0';
     return Text(
       CurrencyUtil.appendCurrency(price),
-      style: TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 16,
-          color: Colors.green.shade800),
+      style: FontUtils.primaryFontStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: 19,
+          color: AppColors.primary),
     );
   }
 
@@ -252,34 +249,35 @@ class _ProductQuickViewSheetState extends State<ProductQuickViewSheet> {
             children: [
               Text(
                 option.title ?? '',
-                style:
-                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                style: FontUtils.primaryFontStyle(fontWeight: FontWeight.w700, fontSize: 14),
               ),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 10,
+                spacing: 8,
+                runSpacing: 8,
                 children: values.map((val) {
                   final isSelected = selectedOptions[optionId]?.id == val.id;
+                  final isAvailable = (product?.variants ?? const <ProductResponse.Variant>[]).any(
+                    (variant) => (variant.options ?? const <ProductResponse.Value>[])
+                      .any((value) => value.id == val.id));
                   return GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        selectedOptions[optionId] = val;
-                        updateVariant();
-                      });
-                    },
+                    onTap: isAvailable ? () => chooseValue(optionId, val) : null,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
-                        border: Border.all(
-                            color: isSelected ? Colors.black : Colors.grey),
-                        borderRadius: BorderRadius.circular(5),
-                        color: isSelected ? Colors.black : Colors.white,
+                        border: Border.all(color: isSelected
+                            ? AppColors.primary : const Color(0xFFDCD5D9)),
+                        borderRadius: BorderRadius.circular(10),
+                        color: isSelected ? AppColors.primary
+                            : isAvailable ? Colors.white : const Color(0xFFF2EFF1),
                       ),
                       child: Text(
                         val.value ?? '',
-                        style: TextStyle(
-                            color: isSelected ? Colors.white : Colors.black),
+                        style: FontUtils.primaryFontStyle(fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: isSelected ? Colors.white :
+                              isAvailable ? AppColors.textColor : Colors.grey),
                       ),
                     ),
                   );
@@ -294,12 +292,14 @@ class _ProductQuickViewSheetState extends State<ProductQuickViewSheet> {
 
   Widget buildAddToCartButton() {
     return ElevatedButton(
-      onPressed: selectedVariantId == null
-          ? null
-          : () {
-              // The badge and cart update now; the add waits its turn in the
-              // cart queue and rolls back with the server's message if refused.
-              CartStore.instance.addVariant(
+      onPressed: selectedVariantId == null ? null : () async {
+              if (!await AppUtils.isLoggedIn()) {
+                if (mounted) await showLoginPromptDialog(context,
+                    redirectPage: const BottomNavPage());
+                return;
+              }
+              if (!mounted) return;
+              final result = await CartStore.instance.addVariant(
                 context,
                 ProvisionalLine(
                   variantId: selectedVariantId!,
@@ -311,15 +311,16 @@ class _ProductQuickViewSheetState extends State<ProductQuickViewSheet> {
                   unitPrice: selectedVariant?.calculatedPrice?.calculatedAmount,
                 ),
               );
-              Navigator.pop(context);
+              if (mounted && result != null) Navigator.pop(context);
             },
       style: ElevatedButton.styleFrom(
         backgroundColor: AppColors.primary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        padding: const EdgeInsets.symmetric(vertical: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+        padding: const EdgeInsets.symmetric(vertical: 10),
       ),
-      child: const Text(AppStrings.add_to_cart,
-          style: TextStyle(color: Colors.white, fontSize: 16)),
+      child: Text(AppStrings.add_to_cart,
+          style: FontUtils.primaryFontStyle(color: Colors.white,
+            fontSize: 14, fontWeight: FontWeight.w700)),
     );
   }
 }

@@ -6,6 +6,9 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:waioz/model/product_response.dart';
 import 'package:waioz/ui/filter_page.dart';
 import 'package:waioz/ui/product_detail_page.dart';
+import 'package:waioz/ui/bottom_nav_page.dart';
+import 'package:waioz/ui/widgets/login_prompt.dart';
+import 'package:waioz/ui/widgets/product_quick_view_sheet.dart';
 import 'package:waioz/ui/widgets/no_orders_widget.dart';
 import 'package:waioz/ui/widgets/app_shimmer.dart';
 import 'package:waioz/ui/widgets/product_view.dart';
@@ -14,6 +17,9 @@ import 'package:waioz/utility/app_colors.dart';
 import 'package:waioz/utility/app_strings.dart';
 import 'package:waioz/utility/font_utils.dart';
 import 'package:waioz/utility/page_route_utils.dart';
+import 'package:waioz/utility/app_utils.dart';
+import 'package:waioz/utility/cart_optimistic.dart';
+import 'package:waioz/utility/cart_store.dart';
 import 'package:waioz/utility/ui_typography.dart';
 
 import '../api/api_service.dart';
@@ -183,6 +189,42 @@ class _ProductPageState extends State<ProductPage> {
             [];
       }
     });
+  }
+
+  Future<void> _addFromGrid(Product product) async {
+    final variants = product.variants ?? const <Variant>[];
+    final hasOptions = variants.length > 1 ||
+        (product.options ?? []).any((option) => (option.values?.length ?? 0) > 1);
+    if (hasOptions) {
+      if ((product.id ?? '').isEmpty || !mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => ProductQuickViewSheet(productId: product.id!),
+      );
+      return;
+    }
+    if (variants.isEmpty || (variants.first.id ?? '').isEmpty) return;
+    if (!await AppUtils.isLoggedIn()) {
+      if (mounted) await showLoginPromptDialog(context, redirectPage: const BottomNavPage());
+      return;
+    }
+    if (!mounted) return;
+    final variant = variants.first;
+    await CartStore.instance.addVariant(
+      context,
+      ProvisionalLine(
+        variantId: variant.id!,
+        quantity: 1,
+        productId: product.id,
+        productTitle: product.title,
+        variantTitle: variant.title,
+        thumbnail: product.cardThumbnail,
+        unitPrice: variant.calculatedPrice?.calculatedAmount,
+      ),
+    );
   }
 
   @override
@@ -383,6 +425,7 @@ class _ProductPageState extends State<ProductPage> {
                           child: ProductView(
                             product: product,
                             type: productViewType,
+                            onAddToCart: () => _addFromGrid(product),
                             onTapCard: () {
                               PageRouteUtils.pushWithSlide(
                                 context,

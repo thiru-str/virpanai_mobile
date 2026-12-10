@@ -50,9 +50,9 @@ class ProductTallCardRail1 extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          // Fixed-height rail so the tall cards never overflow vertically.
+          // Keep the image, two-line title, price and action compact and aligned.
           SizedBox(
-            height: 350,
+            height: 332,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -117,29 +117,32 @@ class _TallCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Large portrait image (~3:4).
+            // Portrait image leaves room for a consistent two-line title.
             ClipRRect(
               borderRadius: BorderRadius.circular(14),
               child: SizedBox(
-                height: 230,
+                height: 210,
                 width: double.infinity,
                 child: merchImageOrFallback(
                   image,
                   fit: BoxFit.cover,
-                  height: 230,
+                  height: 210,
                   width: double.infinity,
                 ),
               ),
             ),
             const SizedBox(height: 8),
-            Text(
-              data.title ?? '',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: FontUtils.primaryFontStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: cmsCardText(context, AppColors.textColor),
+            SizedBox(
+              height: 36,
+              child: Text(
+                data.title ?? '',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: FontUtils.primaryFontStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: cmsCardText(context, AppColors.textColor),
+                ),
               ),
             ),
             const SizedBox(height: 4),
@@ -175,19 +178,15 @@ class _TallCard extends StatelessWidget {
                 ],
               ],
             ),
-            const Spacer(),
-            // Full-width add-to-cart bar pinned to the base of the tall card.
+            const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
-              child: Center(
-                child: AddStepper(
-                  count: cartQtyOf(data),
-                  onInc: () =>
-                      onCartQtyChanged?.call(1, variantId),
-                  onDec: () =>
-                      onCartQtyChanged?.call(-1, variantId),
-                  accent: accent,
-                ),
+              child: AddStepper(
+                count: cartQtyOf(data),
+                onInc: () => onCartQtyChanged?.call(1, variantId),
+                onDec: () => onCartQtyChanged?.call(-1, variantId),
+                accent: accent,
+                expanded: true,
               ),
             ),
           ],
