@@ -1,27 +1,25 @@
 import 'package:flutter/foundation.dart';
 
 class AppConfig {
-  static const String appName = 'VirpanAi';
-  // LOCAL (marketplace-v1.6.0 review): pointing at the local backend on :9000.
-  // iOS Simulator: http://localhost:9000/
-  // Android Emulator: http://10.0.2.2:9000/
-  // Physical device (same WiFi): http://<your-Mac-LAN-ip>:9000/
-  static const String baseUrl = 'http://localhost:9000/';
-  // static const String baseUrl = 'https://virpanai.dev.api.waioz.com/';
-  // static const String baseUrl = 'https://virpanai.api.waioz.com/';
+  static const String appName = 'Zest & Zip';
+  // The store's API, given at build time:
+  //   flutter run --dart-define=ZZ_API_URL=http://localhost:9890/   (local, with adb reverse)
+  //   flutter build apk --dart-define=ZZ_API_URL=https://<live api>/
+  // Once Zest & Zip has a live server, put its URL here as the default so a
+  // plain build talks to it.
+  static const String baseUrl = String.fromEnvironment('ZZ_API_URL', defaultValue: '');
   // The store's website serves resized WebP at /_next/image for files on its
   // CDN. Empty = this build loads originals (still decoded at display size).
   static const String imageOptimiserBase = '';
-  static const String imageCdnHost = '';
+  static const String imageCdnHost = 'vicdn.getvirpanai.in';
 
   // Stands in for a missing product or category picture. A merchant branch sets
   // its logo here (bundled in images/). Empty = the generic no-image mark.
-  static const String placeholderLogo = '';
+  static const String placeholderLogo = 'images/zestzip_mark.webp';
 
-  // The welcome screen's photograph (bundled in images/) and line. A merchant
-  // branch sets its own. Empty = the platform's own.
-  static const String welcomeImage = '';
-  static const String welcomeLine = '';
+  // The welcome screen's photograph and line. Empty = the platform's own.
+  static const String welcomeImage = 'images/zestzip_welcome.webp';
+  static const String welcomeLine = 'Energy in every stitch';
 
   // AppHeaderBasket1 sets the wide logo on a white plate, so any logo reads on
   // any brand colour. Turn off for a logo drawn to sit on the bar.
