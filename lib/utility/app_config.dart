@@ -16,6 +16,11 @@ class AppConfig {
   // Enable after Trylo's own Firebase app has been configured.
   static const bool pushNotificationsEnabled = false;
 
+  // The welcome screen's photograph (bundled in images/) and line. A merchant
+  // branch sets its own. Empty = the platform's own.
+  static const String welcomeImage = '';
+  static const String welcomeLine = '';
+
   // AppHeaderBasket1 sets the wide logo on a white plate, so any logo reads on
   // any brand colour. Turn off for a logo drawn to sit on the bar.
   static const bool headerLogoOnPlate = true;

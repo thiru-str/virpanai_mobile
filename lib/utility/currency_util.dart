@@ -21,7 +21,8 @@ class CurrencyUtil {
     try {
       final number = double.tryParse(value.replaceAll(',', ''));
       if (number != null) {
-        final formatter = NumberFormat("#,##0.00", "en_IN");
+        // whole rupees without ".00" (as on the website); paise when there are any
+        final formatter = NumberFormat(number % 1 == 0 ? "#,##0" : "#,##0.00", "en_IN");
         final formattedValue = formatter.format(number);
         return '$currencySymbol$formattedValue';
       }

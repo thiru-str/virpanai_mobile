@@ -26,8 +26,9 @@ class WelcomePage extends StatelessWidget {
             // Background image
             Positioned.fill(
               child: Image.asset(
-                AppAssets.welcome_bg,
+                AppConfig.welcomeImage.isNotEmpty ? AppConfig.welcomeImage : AppAssets.welcome_bg,
                 fit: BoxFit.cover,
+                alignment: Alignment.topCenter,
               ),
             ),
             // Soft gradient scrim so text/CTA stay legible over any image
@@ -42,7 +43,7 @@ class WelcomePage extends StatelessWidget {
                       Colors.white.withOpacity(0.85),
                       Colors.white,
                     ],
-                    stops: const [0.45, 0.78, 1.0],
+                    stops: const [0.2, 0.55, 0.8],
                   ),
                 ),
               ),
@@ -69,7 +70,7 @@ class WelcomePage extends StatelessWidget {
                         ),
                         const SizedBox(height: 14),
                         Text(
-                          AppStrings.get_your_product,
+                          AppConfig.welcomeLine.isNotEmpty ? AppConfig.welcomeLine : AppStrings.get_your_product,
                           textAlign: TextAlign.center,
                           style: FontUtils.secondaryFontStyle(
                             fontSize: 16,

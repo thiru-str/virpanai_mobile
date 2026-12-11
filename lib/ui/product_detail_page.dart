@@ -252,9 +252,23 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
         .where((url) => url.toLowerCase().endsWith('.mp4'))
         .toList();
 
+    // Photos that belong to another variant (another colour) stay out once
+    // the chosen one has its own; the product's shared photos follow.
+    final otherVariantUrls = <String>{};
+    if (variantImageUrls.isNotEmpty) {
+      for (final v in product?.variants ?? const <ProductResponse.Variant>[]) {
+        if (v.id == selectedVariant?.id) continue;
+        final t = v.metadata?.thumbnail ?? '';
+        if (t.isNotEmpty) otherVariantUrls.add(t);
+        for (final img in v.metadata?.images ?? const []) {
+          if ((img.url ?? '').isNotEmpty) otherVariantUrls.add(img.url!);
+        }
+      }
+      otherVariantUrls.removeAll(variantImageUrls);
+    }
     final commonImageUrls = (product?.images ?? [])
         .map((img) => img.url ?? '')
-        .where((url) => url.isNotEmpty && !variantImageUrls.contains(url))
+        .where((url) => url.isNotEmpty && !variantImageUrls.contains(url) && !otherVariantUrls.contains(url))
         .toList();
 
     final allMedia = [...variantImageUrls, ...commonImageUrls, ...videoUrls];
@@ -1269,8 +1283,27 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
         if (price < (cheapest[id] ?? double.infinity)) cheapest[id] = price;
       }
     }
-    return sortCheapestFirst(option.values ?? const <ProductResponse.Value>[],
-        (value) => cheapest[value.id] ?? double.infinity);
+    // The API returns an option's values in no set order. Start from the
+    // catalogue's own order (the lowest variant_rank carrying each value, so
+    // sizes read S to XXL), then cheapest first; equal prices keep that order.
+    final rank = <String, int>{};
+    for (final v in product?.variants ?? const <ProductResponse.Variant>[]) {
+      final r = v.variantRank;
+      if (r == null) continue;
+      for (final o in v.options ?? const []) {
+        final id = o.id;
+        if (id != null && r < (rank[id] ?? 1 << 30)) rank[id] = r;
+      }
+    }
+    final values = [...(option.values ?? const <ProductResponse.Value>[])];
+    if (rank.isNotEmpty) {
+      final index = {for (var i = 0; i < values.length; i++) values[i]: i};
+      values.sort((a, b) {
+        final byRank = (rank[a.id] ?? 1 << 30).compareTo(rank[b.id] ?? 1 << 30);
+        return byRank != 0 ? byRank : index[a]!.compareTo(index[b]!);
+      });
+    }
+    return sortCheapestFirst(values, (value) => cheapest[value.id] ?? double.infinity);
   }
 
   Future<void> getRelatedProductsApi() async {
