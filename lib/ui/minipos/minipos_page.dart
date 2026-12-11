@@ -16,7 +16,8 @@ import 'package:waioz/utility/app_colors.dart';
 class MiniPosPage extends StatefulWidget {
   /// Called by the back arrow when the page is shown inside the bottom-nav shell.
   final VoidCallback? onBack;
-  const MiniPosPage({super.key, this.onBack});
+  final Map<String, dynamic>? initialStatus;
+  const MiniPosPage({super.key, this.onBack, this.initialStatus});
   @override
   State<MiniPosPage> createState() => _MiniPosPageState();
 }
@@ -37,45 +38,61 @@ class _MiniPosPageState extends State<MiniPosPage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    final initialStatus = widget.initialStatus;
+    if (initialStatus != null && initialStatus['enabled'] == true) {
+      // The account binding below owns the cart count; do not briefly expose
+      // an in-memory cart left by a previously signed-in account.
+      _applyStatus(initialStatus, includeCartCount: false);
+      _loading = false;
+    }
+    _load(showLoader: initialStatus == null);
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-      _connected = false;
+  void _applyStatus(
+    Map<String, dynamic> status, {
+    bool includeCartCount = true,
+  }) {
+    _vendorStatus = '${status['vendor_status'] ?? 'not_submitted'}';
+    _connected = status['can_checkout'] == true;
+    if (!_connected) {
+      MiniPosTempCart.instance.clear();
       _cartCount = 0;
-    });
+      return;
+    }
+    MiniPosTempCart.instance.setPlatformFee(
+        int.tryParse('${status['platform_fee_paise'] ?? 0}') ?? 0);
+    _cartCount = includeCartCount ? MiniPosTempCart.instance.itemCount : 0;
+  }
+
+  Future<void> _load({
+    bool forceRefresh = false,
+    bool showLoader = true,
+  }) async {
+    if (showLoader) {
+      setState(() {
+        _loading = true;
+        _error = null;
+        _connected = false;
+        _cartCount = 0;
+      });
+    }
     try {
       await MiniPosTempCart.instance.bindToCurrentAccount();
-      final status = await _api.get('minipos/status');
+      final status = await _api.getMiniPosStatus(forceRefresh: forceRefresh);
       if (status['enabled'] != true) {
         MiniPosTempCart.instance.clear();
         throw const MiniPosException('EMI POS is not enabled');
       }
       if (!mounted) return;
-      setState(() {
-        _vendorStatus = '${status['vendor_status'] ?? 'not_submitted'}';
-        _connected = status['can_checkout'] == true;
-      });
-      // Mapped inventory stays on the server, but POS stays locked until connected.
-      if (!_connected) {
-        MiniPosTempCart.instance.clear();
-        return;
-      }
-      MiniPosTempCart.instance.setPlatformFee(
-          int.tryParse('${status['platform_fee_paise'] ?? 0}') ?? 0);
-      if (!mounted) return;
-      setState(() {
-        _vendorStatus = '${status['vendor_status'] ?? 'not_submitted'}';
-        _connected = status['can_checkout'] == true;
-        _cartCount = MiniPosTempCart.instance.itemCount;
-      });
+      setState(() => _applyStatus(status));
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted && showLoader) {
+        setState(() => _error = e.toString());
+      } else {
+        debugPrint('[EMI POS home] Background status refresh failed: $e');
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && showLoader) setState(() => _loading = false);
     }
   }
 
@@ -83,7 +100,7 @@ class _MiniPosPageState extends State<MiniPosPage> {
     if (!_salesEnabled) return false;
     setState(() => _checkingConnection = true);
     try {
-      final status = await _api.get('minipos/status');
+      final status = await _api.getMiniPosStatus(forceRefresh: true);
       MiniPosTempCart.instance.setPlatformFee(
           int.tryParse('${status['platform_fee_paise'] ?? 0}') ?? 0);
       if (!mounted) return false;
@@ -135,7 +152,10 @@ class _MiniPosPageState extends State<MiniPosPage> {
 
   Future<void> _open(Widget page) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
-    if (mounted) _load(); // Cart count and status may have changed.
+    // Keep the dashboard visible while refreshing changed status/cart data.
+    if (mounted) {
+      _load(forceRefresh: true, showLoader: false);
+    }
   }
 
   void _back() {
@@ -184,9 +204,13 @@ class _MiniPosPageState extends State<MiniPosPage> {
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
-                ? MiniPosUnavailable(message: _error!, onRetry: _load)
+                ? MiniPosUnavailable(
+                    message: _error!,
+                    onRetry: () => _load(forceRefresh: true),
+                  )
                 : RefreshIndicator(
-                    onRefresh: _load,
+                    onRefresh: () =>
+                        _load(forceRefresh: true, showLoader: false),
                     child: MiniPosHomeContent(
                       status: _vendorStatus,
                       connected: _connected,

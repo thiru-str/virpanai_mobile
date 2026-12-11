@@ -62,7 +62,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   final _ownerPin = TextEditingController();
 
   MiniPosCardProfile _profile = MiniPosCardProfile.corporate;
-  MiniPosPaymentMode _paymentMode = MiniPosPaymentMode.card;
+  MiniPosPaymentMode _paymentMode = MiniPosPaymentMode.emi;
   MiniPosCheckoutStage _stage = MiniPosCheckoutStage.review;
   bool _loadingQuote = false;
   bool _selecting = false;
@@ -493,8 +493,16 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     });
   }
 
-  Future<void> _chooseAndSelectOffer(Map<String, dynamic> offer) async {
-    if (_selecting || _selectedOffer != null || _dealerActionRequired) return;
+  Future<void> _chooseAndSelectOffer(
+    Map<String, dynamic> offer, {
+    bool lossAccepted = false,
+  }) async {
+    final isCard = _planType(offer) == 'CARD';
+    if (_selecting ||
+        _selectedOffer != null ||
+        (_dealerActionRequired && !isCard)) {
+      return;
+    }
     final profile = '${offer['card_profile']}'.toLowerCase();
     setState(() {
       _profile = profile == 'personal'
@@ -502,7 +510,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
           : MiniPosCardProfile.corporate;
       _selectedOfferId = '${offer['offer_id']}';
     });
-    await _selectOffer();
+    await _selectOffer(cardLossAccepted: isCard && lossAccepted);
   }
 
   Future<bool> _confirmDealerCashback(
@@ -738,7 +746,295 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     await _calculateOffers(dealerCashbackPaise: contribution);
   }
 
-  Future<void> _selectOffer() async {
+  Future<void> _showCardDiscountSheet(Map<String, dynamic> offer) async {
+    if (_selecting || _selectedOffer != null) return;
+    final controller = TextEditingController(
+      text: _dealerCashbackPaise == 0
+          ? ''
+          : (_dealerCashbackPaise / 100).toStringAsFixed(2),
+    );
+    var previewOffer = Map<String, dynamic>.from(offer);
+    var maximum = _maximumDealerCashbackPaise ?? 0;
+    var recalculating = false;
+    var inputChanged = false;
+    var requiresLossAcceptance =
+        (int.tryParse('${previewOffer['dealer_profit_paise'] ?? 0}') ?? 0) < 0;
+    var acceptsLoss = false;
+    String? validationMessage;
+
+    final continueWithCard = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      useSafeArea: true,
+      builder: (sheetContext) => MiniPosTheme(
+        child: StatefulBuilder(
+          builder: (sheetContext, setSheetState) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+            ),
+            child: Container(
+              key: const ValueKey('card-discount-sheet'),
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+              decoration: const BoxDecoration(
+                gradient: AppColors.linearGradient,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 14),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: .45),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                    ),
+                    Row(children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        margin: const EdgeInsets.only(right: 10),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: .1),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(Icons.discount_outlined,
+                            color: AppColors.primary),
+                      ),
+                      Expanded(
+                        child: Text(
+                          'Card discount',
+                          style: Theme.of(sheetContext)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: recalculating
+                            ? null
+                            : () => Navigator.of(sheetContext).pop(),
+                        icon: Icon(Icons.close, color: AppColors.primary),
+                      ),
+                    ]),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Enter the discount you want to give the customer. The discount will be deducted from your final payout.',
+                      style: TextStyle(color: Colors.black87),
+                    ),
+                    const SizedBox(height: 14),
+                    _summaryRow(
+                      'Max amount to pay',
+                      previewOffer[
+                              'card_amount_before_dealer_cashback_paise'] ??
+                          ((int.tryParse(
+                                      '${previewOffer['card_amount_paise'] ?? 0}') ??
+                                  0) +
+                              (int.tryParse(
+                                      '${previewOffer['dealer_cashback_paise'] ?? 0}') ??
+                                  0)),
+                      strong: true,
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const ValueKey('card-discount-input'),
+                      controller: controller,
+                      autofocus: true,
+                      enabled: !recalculating,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                          RegExp(r'^\d{0,7}(\.\d{0,2})?'),
+                        ),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: 'Discount amount',
+                        prefixText: '₹ ',
+                        helperText: maximum > 0
+                            ? 'Maximum allowed: ${miniPosMoney(maximum)}'
+                            : null,
+                        errorText: validationMessage,
+                        border: const OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setSheetState(() {
+                        inputChanged = true;
+                        validationMessage = null;
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        key: const ValueKey('recalculate-card-discount'),
+                        onPressed: recalculating
+                            ? null
+                            : () async {
+                                final raw = controller.text.trim();
+                                final rupees =
+                                    raw.isEmpty ? 0.0 : double.tryParse(raw);
+                                final paise = rupees == null
+                                    ? null
+                                    : (rupees * 100).round();
+                                if (paise == null || paise < 0) {
+                                  setSheetState(() => validationMessage =
+                                      'Enter a valid discount amount.');
+                                  return;
+                                }
+                                if (paise > maximum) {
+                                  setSheetState(() => validationMessage =
+                                      'Maximum allowed is ${miniPosMoney(maximum)}.');
+                                  return;
+                                }
+                                setSheetState(() {
+                                  recalculating = true;
+                                  validationMessage = null;
+                                });
+                                try {
+                                  final data = await _post(
+                                    'minipos/emi/quotes/start',
+                                    {
+                                      'imei': _imei,
+                                      'card_profile': _profileValue,
+                                      'dealer_cashback_paise': paise,
+                                    },
+                                  );
+                                  if (!mounted || !sheetContext.mounted) return;
+                                  _applyQuote(data, replaceOffers: true);
+                                  final updated = _offers
+                                      .cast<Map<String, dynamic>?>()
+                                      .firstWhere(
+                                        (row) =>
+                                            row?['card_profile'] ==
+                                                _profileValue &&
+                                            _planType(row!) == 'CARD',
+                                        orElse: () => null,
+                                      );
+                                  if (updated == null) {
+                                    throw const MiniPosException(
+                                      'Card payment is not available for this discount.',
+                                    );
+                                  }
+                                  setSheetState(() {
+                                    previewOffer =
+                                        Map<String, dynamic>.from(updated);
+                                    maximum =
+                                        _maximumDealerCashbackPaise ?? maximum;
+                                    inputChanged = false;
+                                    requiresLossAcceptance = (int.tryParse(
+                                                '${updated['dealer_profit_paise'] ?? 0}') ??
+                                            0) <
+                                        0;
+                                    acceptsLoss = false;
+                                  });
+                                } catch (error) {
+                                  if (sheetContext.mounted) {
+                                    setSheetState(() => validationMessage =
+                                        _message(error,
+                                            'Unable to recalculate the card discount.'));
+                                  }
+                                } finally {
+                                  if (sheetContext.mounted) {
+                                    setSheetState(() => recalculating = false);
+                                  }
+                                }
+                              },
+                        child: Text(
+                          recalculating ? 'Recalculating…' : 'Recalculate',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      key: const ValueKey('card-discount-summary'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: .72),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: .22),
+                        ),
+                      ),
+                      child: Column(children: [
+                        _summaryRow(
+                          'Amount to pay',
+                          previewOffer['card_amount_paise'],
+                          strong: true,
+                        ),
+                        _summaryRow(
+                          'Discount',
+                          previewOffer['dealer_cashback_paise'] ?? 0,
+                        ),
+                        _summaryRow(
+                          'Final payout',
+                          previewOffer['final_dealer_payout_paise'],
+                          strong: true,
+                        ),
+                      ]),
+                    ),
+                    if (requiresLossAcceptance) ...[
+                      const SizedBox(height: 10),
+                      CheckboxListTile(
+                        key: const ValueKey('card-discount-loss-acceptance'),
+                        value: acceptsLoss,
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: const Text(
+                          'I accept the loss and wish to proceed with the discount',
+                        ),
+                        onChanged: recalculating
+                            ? null
+                            : (value) => setSheetState(
+                                  () => acceptsLoss = value == true,
+                                ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        key: const ValueKey('card-discount-continue'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: recalculating ||
+                                inputChanged ||
+                                (requiresLossAcceptance && !acceptsLoss)
+                            ? null
+                            : () => Navigator.of(sheetContext).pop(true),
+                        child: const Text('Continue'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    controller.dispose();
+    if (!mounted || continueWithCard != true) return;
+    await _chooseAndSelectOffer(
+      previewOffer,
+      lossAccepted: acceptsLoss,
+    );
+  }
+
+  Future<void> _selectOffer({bool cardLossAccepted = false}) async {
     if (_selecting || _selectedOfferId == null) return;
     setState(() => _selecting = true);
     try {
@@ -747,6 +1043,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         'offer_id': _selectedOfferId,
         'card_profile': _selectedProfileValue,
         'terms_accepted': true,
+        if (cardLossAccepted) 'loss_accepted': true,
       });
       if (data['selected_offer'] is! Map || data['frozen'] != true) {
         throw const MiniPosException(
@@ -845,7 +1142,17 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       return;
     }
     if (_hasPendingPayment) {
-      await _openHostedCheckout();
+      try {
+        await _openHostedCheckout();
+      } catch (error) {
+        await _cancelPayment(
+          requireConfirmation: false,
+          cancelledMessage:
+              'Payment was not completed. The payment session was closed and the phone is available again.',
+          failureMessage:
+              'The gateway could not be reopened and the unpaid payment could not be closed automatically.',
+        );
+      }
       return;
     }
     if (_form.currentState?.validate() != true) return;
@@ -878,7 +1185,17 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       }
       await _openHostedCheckout();
     } catch (error) {
-      _reportError(_message(error, 'Unable to open the payment gateway.'));
+      if (_hasPendingPayment) {
+        await _cancelPayment(
+          requireConfirmation: false,
+          cancelledMessage:
+              'Payment was not completed. The payment session was closed and the phone is available again.',
+          failureMessage:
+              'The gateway could not be opened and the unpaid payment could not be closed automatically.',
+        );
+      } else {
+        _reportError(_message(error, 'Unable to open the payment gateway.'));
+      }
     } finally {
       if (mounted) setState(() => _startingPayment = false);
     }
@@ -916,9 +1233,49 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     unawaited(_verifyPayment());
   }
 
-  void _cashfreeFailure(CFErrorResponse error, String orderId) {
-    _reportError(
-        '${error.getMessage() ?? 'Gateway checkout was not completed.'} You can safely retry or check payment status.');
+  void _cashfreeFailure(CFErrorResponse _, String orderId) {
+    final hasReportedOrder =
+        orderId.isNotEmpty && orderId != 'order_id_not_found';
+    if (hasReportedOrder && orderId != _cashfreeOrderId) {
+      _reportError(
+          'The payment gateway returned a different order. Check payment status before retrying.');
+      return;
+    }
+    unawaited(_cancelPayment(
+      requireConfirmation: false,
+      cancelledMessage:
+          'Payment was not completed. The payment session was closed and the phone is available again.',
+      failureMessage:
+          'The gateway was closed, but the unpaid payment could not be cancelled automatically.',
+    ));
+  }
+
+  Future<void> _handleCheckoutBack() async {
+    if (_stage == MiniPosCheckoutStage.customerInfo) {
+      if (_hasPendingPayment) {
+        miniPosMessage(context,
+            'A gateway payment is pending. Check its status or cancel the attempt before changing the payment option.');
+        return;
+      }
+      final dealerCashbackPaise = _dealerCashbackPaise;
+      setState(() {
+        _stage = MiniPosCheckoutStage.review;
+        _quoteToken = null;
+        _selectedOfferId = null;
+        _selectedOffer = null;
+        _offers = const [];
+        _dealerReview = null;
+        _ownerPin.clear();
+      });
+      await _calculateOffers(dealerCashbackPaise: dealerCashbackPaise);
+      return;
+    }
+    if (_hasPendingPayment) {
+      miniPosMessage(context,
+          'A gateway payment is pending. Check its status or cancel the attempt before leaving.');
+      return;
+    }
+    if (mounted) Navigator.maybePop(context);
   }
 
   Future<void> _verifyPayment({bool silent = false}) async {
@@ -947,25 +1304,32 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     }
   }
 
-  Future<void> _cancelPayment() async {
-    if (_cancellingPayment || _appOrderId == null) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Cancel payment attempt?'),
-        content: const Text(
-            'The payment gateway will be checked first. A successful payment cannot be cancelled here.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Keep payment')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Cancel attempt')),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+  Future<void> _cancelPayment({
+    bool requireConfirmation = true,
+    String cancelledMessage =
+        'Payment attempt cancelled. The selected plan is retained.',
+    String failureMessage = 'Unable to cancel this payment attempt.',
+  }) async {
+    if (_cancellingPayment || _appOrderId == null || !mounted) return;
+    if (requireConfirmation) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Cancel payment attempt?'),
+          content: const Text(
+              'The payment gateway will be checked first. A successful payment cannot be cancelled here.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Keep payment')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Cancel attempt')),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
     setState(() => _cancellingPayment = true);
     try {
       final data = await _post(
@@ -974,18 +1338,25 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         await _verifyPayment();
         return;
       }
+      final paymentStatus = '${data['payment_status']}'.toLowerCase();
+      final orderStatus = '${data['order_status']}'.toLowerCase();
+      final cancelled = orderStatus == 'cancelled' ||
+          const {'cancelled', 'failed', 'expired', 'terminated'}
+              .contains(paymentStatus);
+      if (!cancelled) {
+        throw const MiniPosException(
+            'The unpaid payment is still active in the gateway. It will be checked again automatically.');
+      }
       if (mounted) {
-        const message =
-            'Payment attempt cancelled. The selected plan is retained.';
         setState(() {
           _appOrderId = null;
           _cashfreeOrderId = null;
           _paymentSessionId = null;
         });
-        miniPosMessage(context, message);
+        miniPosMessage(context, cancelledMessage);
       }
     } catch (error) {
-      _reportError(_message(error, 'Unable to cancel this payment attempt.'));
+      _reportError(_message(error, failureMessage));
     } finally {
       if (mounted) setState(() => _cancellingPayment = false);
     }
@@ -993,15 +1364,20 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
 
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: !_hasPendingPayment,
+        canPop: _stage == MiniPosCheckoutStage.review && !_hasPendingPayment,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _hasPendingPayment) {
-            miniPosMessage(context,
-                'A gateway payment is pending. Check its status or cancel the attempt before leaving.');
+          if (!didPop) {
+            unawaited(_handleCheckoutBack());
           }
         },
         child: MiniPosScaffold(
           appBar: AppBar(
+            leading: IconButton(
+              key: const ValueKey('checkout-back'),
+              tooltip: 'Back',
+              onPressed: _handleCheckoutBack,
+              icon: const Icon(Icons.arrow_back),
+            ),
             title: Text(_stage == MiniPosCheckoutStage.review
                 ? 'Review payment'
                 : 'Customer info'),
@@ -1082,7 +1458,9 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                       _paymentModeSelector(),
                       const SizedBox(height: 12),
                       _planList(),
-                      if (_dealerActionRequired) _ownerApproval(),
+                      if (_dealerActionRequired &&
+                          _paymentMode != MiniPosPaymentMode.card)
+                        _ownerApproval(),
                     ],
                   ] else ...[
                     Text('Payment details',
@@ -1280,7 +1658,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
             style: TextStyle(fontWeight: FontWeight.w600),
           ),
         ),
-      if (_dealerActionRequired)
+      if (_dealerActionRequired && _paymentMode != MiniPosPaymentMode.card)
         const Padding(
           padding: EdgeInsets.only(top: 6),
           child: Text(
@@ -1502,6 +1880,12 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     final months = int.tryParse('${offer['tenure_months'] ?? 0}') ?? 0;
     final isEmiPlan = months > 0;
     if (isEmiPlan) return _emiPlanTile(offer);
+    final cardAmount = int.tryParse('${offer['card_amount_paise'] ?? ''}');
+    final dealerDiscount =
+        int.tryParse('${offer['dealer_cashback_paise'] ?? 0}') ?? 0;
+    final maximumCardAmount =
+        offer['card_amount_before_dealer_cashback_paise'] ??
+            (cardAmount == null ? null : cardAmount + dealerDiscount);
     final interestRate = _interestRateText(offer);
     final title = type == 'CARD' ? 'Card payment' : '$months-month estimate';
     final planSubtitle =
@@ -1589,8 +1973,12 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                 style: const TextStyle(color: Colors.black54),
               ),
             const SizedBox(height: 6),
-            _summaryRow(type == 'CARD' ? 'Amount to pay' : 'Card amount',
-                offer['card_amount_paise'] ?? offer['customer_payable_paise'],
+            _summaryRow(
+                type == 'CARD' ? 'Max amount to pay' : 'Card amount',
+                type == 'CARD'
+                    ? maximumCardAmount
+                    : offer['card_amount_paise'] ??
+                        offer['customer_payable_paise'],
                 strong: true),
             if (months > 0 && offer['monthly_emi_paise'] != null)
               _summaryRow('Monthly payment', offer['monthly_emi_paise']),
@@ -1606,9 +1994,12 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                 alignment: Alignment.centerRight,
                 child: OutlinedButton.icon(
                   key: ValueKey('use-estimate-$id'),
-                  onPressed: _dealerActionRequired || _selecting
-                      ? null
-                      : () => _chooseAndSelectOffer(offer),
+                  onPressed:
+                      (_dealerActionRequired && type != 'CARD') || _selecting
+                          ? null
+                          : () => type == 'CARD'
+                              ? _showCardDiscountSheet(offer)
+                              : _chooseAndSelectOffer(offer),
                   icon: _selecting && selected
                       ? const SizedBox.square(
                           dimension: 16,

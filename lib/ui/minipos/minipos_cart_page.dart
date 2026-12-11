@@ -47,7 +47,7 @@ class _MiniPosCartPageState extends State<MiniPosCartPage> {
     });
     try {
       await _tempCart.bindToCurrentAccount();
-      final status = await _api.get('minipos/status');
+      final status = await _api.getMiniPosStatus();
       _tempCart.setPlatformFee(
           int.tryParse('${status['platform_fee_paise'] ?? 0}') ?? 0);
       if (mounted) {

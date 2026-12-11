@@ -45,6 +45,7 @@ class _BottomNavPageState extends State<BottomNavPage>
   StreamSubscription<TabSwitchEvent>? _tabSwitchSub;
   bool isLoggedIn = false;
   bool _miniPosEnabled = false;
+  Map<String, dynamic>? _miniPosStatus;
 
   @override
   void initState() {
@@ -84,15 +85,17 @@ class _BottomNavPageState extends State<BottomNavPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && isLoggedIn) {
-      unawaited(_refreshMiniPosAvailability());
+      unawaited(_refreshMiniPosAvailability(forceRefresh: true));
     }
   }
 
-  Future<void> _refreshMiniPosAvailability() async {
+  Future<void> _refreshMiniPosAvailability({bool forceRefresh = false}) async {
     bool enabled = false;
     try {
-      final status = await MiniPosService.instance.get('minipos/status');
+      final status = await MiniPosService.instance
+          .getMiniPosStatus(forceRefresh: forceRefresh);
       enabled = status['enabled'] == true;
+      _miniPosStatus = status;
     } catch (_) {
       // Keep the tab hidden when the feature status cannot be confirmed.
     }
@@ -161,7 +164,10 @@ class _BottomNavPageState extends State<BottomNavPage>
         return const CartPage(isFromBottomNav: true);
       case _miniPosPage:
         return isLoggedIn && _miniPosEnabled
-            ? MiniPosPage(onBack: () => setState(() => _currentIndex = 0))
+            ? MiniPosPage(
+                initialStatus: _miniPosStatus,
+                onBack: () => setState(() => _currentIndex = 0),
+              )
             : const HomePage();
       case 4:
         return isLoggedIn ? SettingsPage() : const HomePage();
