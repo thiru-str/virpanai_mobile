@@ -14,6 +14,7 @@ import 'package:waioz/ui/widgets/product_card_10.dart';
 import 'package:waioz/ui/widgets/product_card_11.dart';
 import 'package:waioz/ui/widgets/product_card_12.dart';
 import 'package:waioz/ui/widgets/product_card_13.dart';
+import 'package:waioz/ui/widgets/product_card_15.dart';
 import 'package:waioz/utility/shared_preferences_util.dart';
 
 import '../../model/product_response.dart';
@@ -197,6 +198,11 @@ class _ProductViewState extends State<ProductView> {
           product: widget.product,
           onTapCard: widget.onTapCard,
         );
+      case ProductCardType.productView15:
+        return ProductCard15(
+          product: widget.product,
+          onTapCard: widget.onTapCard,
+        );
     }
   }
 }
@@ -215,4 +221,5 @@ enum ProductCardType {
   productView11,
   productView12, // BASKET shelf card (same tile as the home shelves)
   productView13, // THEATRE card (same tile as the home cinema shelves, with the ripple)
+  productView15, // PLACKET card: colour dots, add by size (Zest & Zip)
 }

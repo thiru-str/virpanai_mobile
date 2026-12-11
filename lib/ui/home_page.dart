@@ -307,10 +307,13 @@ class _HomePageState extends State<HomePage> {
                             )
                           else ...[
                             Padding(
-                              padding: const EdgeInsets.only(
+                              padding: EdgeInsets.only(
                                   left: 0.0,
                                   right: 0.0,
-                                  top: 14.0,
+                                  // a full-bleed opener sits right under the header
+                                  top: kMarketplaceFullBleedOpeners.contains(visibleContent.first.layoutName)
+                                      ? 0.0
+                                      : 14.0,
                                   bottom: 12.0),
                               child: buildComponentList(visibleContent),
                             ),

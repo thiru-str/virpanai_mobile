@@ -43,7 +43,9 @@ class HomeHeaderSkeleton extends StatelessWidget
   @override
   Widget build(BuildContext context) {
     final height = CombinedHeaderAppBar.resolveHeaderHeight(headerType);
-    final hasSearch = headerType != 'header-1';
+    // Only draw the search bar when the header is tall enough for it
+    // (38 icon row + 10 gap + 44 bar + 16 padding); single-row headers overflow.
+    final hasSearch = headerType != 'header-1' && height >= 108;
     final isCompact = headerType == 'header-1' || headerType == 'header-2';
 
     return AppBar(

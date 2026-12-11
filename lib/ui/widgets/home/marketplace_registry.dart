@@ -5,6 +5,7 @@ import 'atelier/atelier_sections.dart';
 import 'maison/maison_sections.dart';
 import 'ribbon/ribbon_sections.dart';
 import 'theatre/theatre_sections.dart';
+import 'placket/placket_sections.dart';
 import 'basket/basket_sections.dart';
 import 'grocery_grid1.dart';
 import 'product_grid_two1.dart';
@@ -246,7 +247,13 @@ const List<String> kMarketplaceLayouts = [
   // app-native: story hero that unwraps, city carousel, voucher walkthrough
   'RibbonHero1', 'RibbonCities1', 'RibbonTabs1', 'RibbonHow1', 'RibbonMoods1',
   'ProductRibbonGrid1', 'RibbonVoices1',
+  // PLACKET menswear family (2026-12, Zest & Zip): app side of the web placket-*.tsx
+  'PlacketFilmHero1', 'PlacketPhotoTiles1', 'ProductPlacketGrid1', 'PlacketSpill1',
+  'PlacketStory1', 'PlacketReviews1',
 ];
+
+// Openers drawn edge to edge: the home drops its top gap when one comes first.
+const Set<String> kMarketplaceFullBleedOpeners = {'PlacketFilmHero1'};
 
 // Layouts that render from copy alone (no layoutData required).
 const Set<String> kMarketplaceNoDataLayouts = {
@@ -323,6 +330,18 @@ Widget clampCmsTextScale(BuildContext context, Widget child) {
 Widget? marketplaceHomeWidget(Content content,
     {void Function(int delta, String variantId)? onCartQtyChanged}) {
   switch (content.layoutName) {
+    case 'PlacketFilmHero1':
+      return PlacketFilmHero1(content: content);
+    case 'PlacketPhotoTiles1':
+      return PlacketPhotoTiles1(content: content);
+    case 'ProductPlacketGrid1':
+      return ProductPlacketGrid1(content: content, onCartQtyChanged: onCartQtyChanged);
+    case 'PlacketSpill1':
+      return PlacketSpill1(content: content, onCartQtyChanged: onCartQtyChanged);
+    case 'PlacketStory1':
+      return PlacketStory1(content: content);
+    case 'PlacketReviews1':
+      return PlacketReviews1(content: content);
     case 'BasketOfferCarousel1':
       return BasketOfferCarousel1(content: content);
     case 'BasketCategoryGrid1':

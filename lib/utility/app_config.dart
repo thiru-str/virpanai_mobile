@@ -18,6 +18,11 @@ class AppConfig {
   // its logo here (bundled in images/). Empty = the generic no-image mark.
   static const String placeholderLogo = '';
 
+  // The welcome screen's photograph (bundled in images/) and line. A merchant
+  // branch sets its own. Empty = the platform's own.
+  static const String welcomeImage = '';
+  static const String welcomeLine = '';
+
   // AppHeaderBasket1 sets the wide logo on a white plate, so any logo reads on
   // any brand colour. Turn off for a logo drawn to sit on the bar.
   static const bool headerLogoOnPlate = true;
