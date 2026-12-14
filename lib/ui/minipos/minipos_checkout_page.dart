@@ -18,7 +18,7 @@ enum MiniPosCardProfile { corporate, personal }
 
 enum MiniPosPaymentMode { finance, emi, card }
 
-enum MiniPosCheckoutStage { review, customerInfo }
+enum MiniPosCheckoutStage { customerMobile, review, customerInfo }
 
 typedef MiniPosCashfreeLauncher = Future<void> Function(
   String orderId,
@@ -63,7 +63,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
 
   MiniPosCardProfile _profile = MiniPosCardProfile.corporate;
   MiniPosPaymentMode _paymentMode = MiniPosPaymentMode.emi;
-  MiniPosCheckoutStage _stage = MiniPosCheckoutStage.review;
+  MiniPosCheckoutStage _stage = MiniPosCheckoutStage.customerMobile;
   bool _loadingQuote = false;
   bool _selecting = false;
   bool _reviewing = false;
@@ -111,6 +111,9 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       }).toList(growable: false);
 
   bool get _isEmiMode => _paymentMode != MiniPosPaymentMode.card;
+  bool get _hasFinanceOffers => _offers.any((offer) =>
+      _planType(offer) != 'CARD' &&
+      _providerPaymentMethod(offer) == 'cardless_emi');
 
   bool get _canToggleDealerMargins =>
       _stage == MiniPosCheckoutStage.review &&
@@ -160,9 +163,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _cashfree.setCallback(_cashfreeSuccess, _cashfreeFailure);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_calculateOffers());
-    });
   }
 
   @override
@@ -319,18 +319,20 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     setState(() => _showDealerMargins = true);
   }
 
-  Future<void> _calculateOffers({int? dealerCashbackPaise}) async {
-    if (_loadingQuote) return;
+  Future<bool> _calculateOffers({int? dealerCashbackPaise}) async {
+    if (_loadingQuote) return false;
     if (widget.items.length != 1 || !RegExp(r'^\d{15}$').hasMatch(_imei)) {
       miniPosMessage(context,
           'Checkout supports one scanned device at a time. Keep one phone in the cart.');
-      return;
+      return false;
     }
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _loadingQuote = true);
     try {
       final data = await _post('minipos/emi/quotes/start', {
         'imei': _imei,
+        if (RegExp(r'^[6-9]\d{9}$').hasMatch(_phone.text.trim()))
+          'customer_phone': _phone.text.trim(),
         'card_profile': _profileValue,
         if (dealerCashbackPaise != null)
           'dealer_cashback_paise': dealerCashbackPaise,
@@ -340,12 +342,21 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         throw const MiniPosException(
             'No payment option is available for this device.');
       }
+      return true;
     } catch (error) {
       _reportError(_message(
           error, 'Unable to calculate payment options. Please try again.'));
+      return false;
     } finally {
       if (mounted) setState(() => _loadingQuote = false);
     }
+  }
+
+  Future<void> _continueToPaymentOptions() async {
+    if (_loadingQuote || !(_form.currentState?.validate() ?? false)) return;
+    final loaded = await _calculateOffers();
+    if (!mounted || !loaded) return;
+    setState(() => _stage = MiniPosCheckoutStage.review);
   }
 
   void _applyQuote(Map<String, dynamic> data, {bool replaceOffers = false}) {
@@ -356,6 +367,12 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         _product = Map<String, dynamic>.from(data['product'] as Map);
       }
       if (replaceOffers || parsed.isNotEmpty) _offers = parsed;
+      if (_paymentMode == MiniPosPaymentMode.finance &&
+          !parsed.any((offer) =>
+              _planType(offer) != 'CARD' &&
+              _providerPaymentMethod(offer) == 'cardless_emi')) {
+        _paymentMode = MiniPosPaymentMode.emi;
+      }
       if (_paymentMode == MiniPosPaymentMode.card) {
         _selectedOfferId = _singleCardOfferId(_offers);
       }
@@ -1270,6 +1287,20 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       await _calculateOffers(dealerCashbackPaise: dealerCashbackPaise);
       return;
     }
+    if (_stage == MiniPosCheckoutStage.review) {
+      setState(() {
+        _stage = MiniPosCheckoutStage.customerMobile;
+        _quoteToken = null;
+        _selectedOfferId = null;
+        _selectedOffer = null;
+        _offers = const [];
+        _product = null;
+        _dealerReview = null;
+        _showDealerMargins = false;
+        _ownerPin.clear();
+      });
+      return;
+    }
     if (_hasPendingPayment) {
       miniPosMessage(context,
           'A gateway payment is pending. Check its status or cancel the attempt before leaving.');
@@ -1364,7 +1395,8 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
 
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: _stage == MiniPosCheckoutStage.review && !_hasPendingPayment,
+        canPop: _stage == MiniPosCheckoutStage.customerMobile &&
+            !_hasPendingPayment,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) {
             unawaited(_handleCheckoutBack());
@@ -1378,9 +1410,11 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
               onPressed: _handleCheckoutBack,
               icon: const Icon(Icons.arrow_back),
             ),
-            title: Text(_stage == MiniPosCheckoutStage.review
-                ? 'Review payment'
-                : 'Customer info'),
+            title: Text(switch (_stage) {
+              MiniPosCheckoutStage.customerMobile => 'Customer mobile',
+              MiniPosCheckoutStage.review => 'Review payment',
+              MiniPosCheckoutStage.customerInfo => 'Order info',
+            }),
             actions: _stage == MiniPosCheckoutStage.review
                 ? [
                     IconButton(
@@ -1436,7 +1470,49 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                 key: const ValueKey('minipos-checkout-list'),
                 padding: const EdgeInsets.all(16),
                 children: [
-                  if (_stage == MiniPosCheckoutStage.review) ...[
+                  if (_stage == MiniPosCheckoutStage.customerMobile) ...[
+                    Text('Check payment options',
+                        style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Enter the customer mobile number to get the available plans.',
+                      style: TextStyle(color: Colors.black54),
+                    ),
+                    const SizedBox(height: 16),
+                    _field(_phone, 'Mobile number',
+                        keyName: 'customer-phone',
+                        keyboard: TextInputType.phone,
+                        prefix: '+91 ',
+                        formatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(10),
+                        ],
+                        validator: (value) =>
+                            RegExp(r'^[6-9]\d{9}$').hasMatch(value ?? '')
+                                ? null
+                                : 'Enter a valid 10-digit mobile number'),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        key: const ValueKey('check-payment-options'),
+                        onPressed:
+                            _loadingQuote ? null : _continueToPaymentOptions,
+                        icon: _loadingQuote
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.arrow_forward),
+                        label: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Text(_loadingQuote
+                              ? 'Checking options…'
+                              : 'View payment options'),
+                        ),
+                      ),
+                    ),
+                  ] else if (_stage == MiniPosCheckoutStage.review) ...[
                     if (_quoteToken == null) ...[
                       if (_loadingQuote) ...[
                         const Center(child: CircularProgressIndicator()),
@@ -1463,27 +1539,23 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                         _ownerApproval(),
                     ],
                   ] else ...[
-                    Text('Payment details',
+                    Text('Order information',
                         style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 12),
+                    _field(
+                      _phone,
+                      'Mobile number',
+                      keyName: 'customer-phone-summary',
+                      keyboard: TextInputType.phone,
+                      prefix: '+91 ',
+                      enabled: false,
+                    ),
                     _field(
                       _invoiceNo,
                       'Invoice No. (optional)',
                       keyName: 'customer-invoice-no',
                       formatters: [LengthLimitingTextInputFormatter(80)],
                     ),
-                    _field(_phone, 'Mobile number',
-                        keyName: 'customer-phone',
-                        keyboard: TextInputType.phone,
-                        prefix: '+91 ',
-                        formatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(10),
-                        ],
-                        validator: (value) =>
-                            RegExp(r'^[6-9]\d{9}$').hasMatch(value ?? '')
-                                ? null
-                                : 'Enter a valid 10-digit mobile number'),
                     _field(
                       _remarks,
                       'Remarks (optional)',
@@ -1532,12 +1604,14 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
             width: double.infinity,
             child: SegmentedButton<MiniPosPaymentMode>(
               key: const ValueKey('payment-mode-selector'),
-              segments: const [
-                ButtonSegment(
-                    value: MiniPosPaymentMode.finance, label: Text('Finance')),
-                ButtonSegment(
+              segments: [
+                if (_hasFinanceOffers)
+                  const ButtonSegment(
+                      value: MiniPosPaymentMode.finance,
+                      label: Text('Finance')),
+                const ButtonSegment(
                     value: MiniPosPaymentMode.emi, label: Text('EMI')),
-                ButtonSegment(
+                const ButtonSegment(
                     value: MiniPosPaymentMode.card, label: Text('Card')),
               ],
               selected: {_paymentMode},
@@ -2517,14 +2591,17 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     int maxLines = 1,
     List<TextInputFormatter>? formatters,
     String? Function(String?)? validator,
+    bool? enabled,
   }) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: TextFormField(
           key: ValueKey(keyName ?? 'field-$label'),
-          enabled: _stage == MiniPosCheckoutStage.customerInfo &&
-              !_startingPayment &&
-              !_hasPendingPayment,
+          enabled: enabled ??
+              ((_stage == MiniPosCheckoutStage.customerMobile ||
+                      _stage == MiniPosCheckoutStage.customerInfo) &&
+                  !_startingPayment &&
+                  !_hasPendingPayment),
           controller: controller,
           keyboardType: keyboard,
           maxLines: maxLines,
