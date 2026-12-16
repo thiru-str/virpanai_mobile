@@ -1,35 +1,80 @@
+import 'dart:async';
+
 import 'package:waioz/ui/minipos/minipos_scan_flow.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_cashfree_pg_sdk/api/cferrorresponse/cferrorresponse.dart';
+import 'package:flutter_cashfree_pg_sdk/api/cfpayment/cfwebcheckoutpayment.dart';
+import 'package:flutter_cashfree_pg_sdk/api/cfpaymentgateway/cfpaymentgatewayservice.dart';
+import 'package:flutter_cashfree_pg_sdk/api/cfsession/cfsession.dart';
+import 'package:flutter_cashfree_pg_sdk/utils/cfenums.dart';
+import 'package:flutter_cashfree_pg_sdk/utils/cfexceptions.dart';
 import 'package:waioz/api/minipos_service.dart';
 import 'package:waioz/ui/minipos/minipos_cart_page.dart';
 import 'package:waioz/ui/minipos/minipos_orders_page.dart';
 import 'package:waioz/ui/minipos/minipos_reports_page.dart';
 import 'package:waioz/ui/minipos/minipos_invoices_page.dart';
 import 'package:waioz/ui/minipos/minipos_settings_page.dart';
+import 'package:waioz/ui/minipos/minipos_subscription.dart';
 import 'package:waioz/ui/minipos/minipos_temp_cart.dart';
 import 'package:waioz/ui/minipos/minipos_vendor_page.dart';
 import 'package:waioz/ui/minipos/minipos_widgets.dart';
 import 'package:waioz/utility/app_colors.dart';
 
 /// MiniPOS home: vendor connection status and quick actions.
+typedef MiniPosSubscriptionCashfreeLauncher = Future<void> Function(
+  String orderId,
+  String paymentSessionId,
+  String environment,
+);
+
 class MiniPosPage extends StatefulWidget {
   /// Called by the back arrow when the page is shown inside the bottom-nav shell.
   final VoidCallback? onBack;
   final Map<String, dynamic>? initialStatus;
-  const MiniPosPage({super.key, this.onBack, this.initialStatus});
+  final Future<Map<String, dynamic>> Function(bool forceRefresh)? statusLoader;
+  final Future<Map<String, dynamic>> Function(
+      String path, Map<String, dynamic> data)? requestPost;
+  final Future<Map<String, dynamic>> Function(String path)? requestGet;
+  final MiniPosSubscriptionCashfreeLauncher? subscriptionCashfreeLauncher;
+  final Future<void> Function()? scanLauncher;
+  final DateTime Function() now;
+  const MiniPosPage({
+    super.key,
+    this.onBack,
+    this.initialStatus,
+    this.statusLoader,
+    this.requestPost,
+    this.requestGet,
+    this.subscriptionCashfreeLauncher,
+    this.scanLauncher,
+    this.now = DateTime.now,
+  });
   @override
   State<MiniPosPage> createState() => _MiniPosPageState();
 }
 
-class _MiniPosPageState extends State<MiniPosPage> {
+class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
   final _api = MiniPosService.instance;
+  final _cashfree = CFPaymentGatewayService();
   bool _loading = true;
   bool _scanning = false;
   bool _checkingConnection = false;
+  bool _canCheckout = false;
+  bool _payingSubscription = false;
+  bool _verifyingSubscription = false;
+  MiniPosSubscriptionAccess _subscription =
+      const MiniPosSubscriptionAccess.unconfigured();
+  String? _subscriptionPaymentId;
+  String? _subscriptionCashfreeOrderId;
+  String? _subscriptionPaymentSessionId;
+  String _subscriptionPaymentEnvironment = 'sandbox';
+
+  bool get _hasSalesAccess =>
+      _connected && _canCheckout && !_subscription.blocked && _error == null;
 
   bool get _salesEnabled =>
-      _connected && !_loading && !_checkingConnection && _error == null;
+      _hasSalesAccess && !_loading && !_checkingConnection && !_scanning;
   String? _error;
   String _vendorStatus = 'not_submitted';
   bool _connected = false;
@@ -38,6 +83,9 @@ class _MiniPosPageState extends State<MiniPosPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _cashfree.setCallback(
+        _subscriptionCashfreeSuccess, _subscriptionCashfreeFailure);
     final initialStatus = widget.initialStatus;
     if (initialStatus != null && initialStatus['enabled'] == true) {
       // The account binding below owns the cart count; do not briefly expose
@@ -48,12 +96,31 @@ class _MiniPosPageState extends State<MiniPosPage> {
     _load(showLoader: initialStatus == null);
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _subscriptionPaymentId != null &&
+        !_verifyingSubscription) {
+      _cashfree.setCallback(
+          _subscriptionCashfreeSuccess, _subscriptionCashfreeFailure);
+      unawaited(_verifySubscriptionPayment(silent: true));
+    }
+  }
+
   void _applyStatus(
     Map<String, dynamic> status, {
     bool includeCartCount = true,
   }) {
     _vendorStatus = '${status['vendor_status'] ?? 'not_submitted'}';
-    _connected = status['can_checkout'] == true;
+    _subscription = MiniPosSubscriptionAccess.fromStatus(status);
+    _canCheckout = status['can_checkout'] == true;
+    _connected = _vendorStatus == 'active' || _canCheckout;
     if (!_connected) {
       MiniPosTempCart.instance.clear();
       _cartCount = 0;
@@ -63,6 +130,16 @@ class _MiniPosPageState extends State<MiniPosPage> {
         int.tryParse('${status['platform_fee_paise'] ?? 0}') ?? 0);
     _cartCount = includeCartCount ? MiniPosTempCart.instance.itemCount : 0;
   }
+
+  Future<Map<String, dynamic>> _status(bool forceRefresh) =>
+      widget.statusLoader?.call(forceRefresh) ??
+      _api.getMiniPosStatus(forceRefresh: forceRefresh);
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> data) =>
+      widget.requestPost?.call(path, data) ?? _api.post(path, data);
+
+  Future<Map<String, dynamic>> _get(String path) =>
+      widget.requestGet?.call(path) ?? _api.get(path);
 
   Future<void> _load({
     bool forceRefresh = false,
@@ -78,7 +155,7 @@ class _MiniPosPageState extends State<MiniPosPage> {
     }
     try {
       await MiniPosTempCart.instance.bindToCurrentAccount();
-      final status = await _api.getMiniPosStatus(forceRefresh: forceRefresh);
+      final status = await _status(forceRefresh);
       if (status['enabled'] != true) {
         MiniPosTempCart.instance.clear();
         throw const MiniPosException('EMI POS is not enabled');
@@ -100,23 +177,22 @@ class _MiniPosPageState extends State<MiniPosPage> {
     if (!_salesEnabled) return false;
     setState(() => _checkingConnection = true);
     try {
-      final status = await _api.getMiniPosStatus(forceRefresh: true);
-      MiniPosTempCart.instance.setPlatformFee(
-          int.tryParse('${status['platform_fee_paise'] ?? 0}') ?? 0);
+      final status = await _status(true);
       if (!mounted) return false;
-      final connected =
-          status['enabled'] == true && status['can_checkout'] == true;
-      setState(() {
-        _connected = connected;
-        _vendorStatus = '${status['vendor_status'] ?? 'not_submitted'}';
-        if (!connected) {
-          MiniPosTempCart.instance.clear();
-          _cartCount = 0;
-        }
-      });
-      if (!connected)
+      setState(() => _applyStatus(status));
+      if (_subscription.blocked) {
+        miniPosMessage(context, 'Renew your subscription to use EMI POS.');
+        return false;
+      }
+      // `_checkingConnection` is intentionally true at this point. Checking
+      // `_salesEnabled` here would therefore reject a connected vendor every
+      // time. Validate the refreshed account/access state without transient UI
+      // busy flags.
+      if (!_hasSalesAccess) {
         miniPosMessage(context, 'Connect your vendor account to use EMI POS.');
-      return connected;
+        return false;
+      }
+      return true;
     } catch (e) {
       if (mounted) {
         miniPosMessage(context, e);
@@ -136,6 +212,10 @@ class _MiniPosPageState extends State<MiniPosPage> {
     if (_scanning || !await _canProceed() || !mounted) return;
     setState(() => _scanning = true);
     try {
+      if (widget.scanLauncher != null) {
+        await widget.scanLauncher!();
+        return;
+      }
       await MiniPosTempCart.instance.bindToCurrentAccount();
       if (!mounted) return;
       if (MiniPosTempCart.instance.itemCount > 0) {
@@ -155,6 +235,138 @@ class _MiniPosPageState extends State<MiniPosPage> {
     // Keep the dashboard visible while refreshing changed status/cart data.
     if (mounted) {
       _load(forceRefresh: true, showLoader: false);
+    }
+  }
+
+  Future<void> _paySubscription() async {
+    if (_payingSubscription || _verifyingSubscription) return;
+    setState(() => _payingSubscription = true);
+    try {
+      _cashfree.setCallback(
+          _subscriptionCashfreeSuccess, _subscriptionCashfreeFailure);
+      final data = await _post('minipos/subscription/checkout', const {});
+      if (data['paid'] == true) {
+        _clearSubscriptionPayment();
+        _api.clearMiniPosStatusCache();
+        await _load(forceRefresh: true, showLoader: false);
+        if (mounted) miniPosMessage(context, 'Subscription activated.');
+        return;
+      }
+      final payment = data['payment'] is Map
+          ? Map<String, dynamic>.from(data['payment'] as Map)
+          : data;
+      _subscriptionPaymentId =
+          '${payment['subscription_order_id'] ?? payment['subscription_payment_id'] ?? payment['id'] ?? ''}'
+              .trim();
+      _subscriptionCashfreeOrderId =
+          '${payment['cashfree_order_id'] ?? payment['order_id'] ?? ''}'.trim();
+      _subscriptionPaymentSessionId =
+          '${payment['payment_session_id'] ?? data['payment_session_id'] ?? ''}'
+              .trim();
+      _subscriptionPaymentEnvironment =
+          '${payment['environment'] ?? data['environment'] ?? 'sandbox'}';
+      if (_subscriptionPaymentId!.isEmpty ||
+          _subscriptionCashfreeOrderId!.isEmpty ||
+          _subscriptionPaymentSessionId!.isEmpty) {
+        throw const MiniPosException(
+            'Subscription payment session is incomplete.');
+      }
+      await _openSubscriptionCheckout();
+    } catch (error) {
+      if (mounted) miniPosMessage(context, error);
+    } finally {
+      if (mounted) setState(() => _payingSubscription = false);
+    }
+  }
+
+  Future<void> _openSubscriptionCheckout() async {
+    final orderId = _subscriptionCashfreeOrderId;
+    final sessionId = _subscriptionPaymentSessionId;
+    if (orderId == null || sessionId == null) return;
+    final launcher = widget.subscriptionCashfreeLauncher;
+    if (launcher != null) {
+      await launcher(orderId, sessionId, _subscriptionPaymentEnvironment);
+      return;
+    }
+    try {
+      final session = CFSessionBuilder()
+          .setEnvironment(_subscriptionPaymentEnvironment == 'production'
+              ? CFEnvironment.PRODUCTION
+              : CFEnvironment.SANDBOX)
+          .setOrderId(orderId)
+          .setPaymentSessionId(sessionId)
+          .build();
+      _cashfree
+          .doPayment(CFWebCheckoutPaymentBuilder().setSession(session).build());
+    } on CFException catch (error) {
+      throw MiniPosException(error.message);
+    }
+  }
+
+  void _subscriptionCashfreeSuccess(String orderId) {
+    if (orderId != _subscriptionCashfreeOrderId) {
+      if (mounted) {
+        miniPosMessage(context,
+            'The gateway returned a different subscription payment. Please try again.');
+      }
+      return;
+    }
+    unawaited(_verifySubscriptionPayment());
+  }
+
+  void _subscriptionCashfreeFailure(CFErrorResponse error, String orderId) {
+    final reportedOrder = orderId.isNotEmpty && orderId != 'order_id_not_found';
+    if (reportedOrder && orderId != _subscriptionCashfreeOrderId) return;
+    // The SDK can fail locally after the provider captured payment. Always ask
+    // the backend before telling the vendor that payment was not completed.
+    unawaited(_verifySubscriptionPayment());
+  }
+
+  void _clearSubscriptionPayment() {
+    _subscriptionPaymentId = null;
+    _subscriptionCashfreeOrderId = null;
+    _subscriptionPaymentSessionId = null;
+  }
+
+  Future<void> _verifySubscriptionPayment({bool silent = false}) async {
+    final paymentId = _subscriptionPaymentId;
+    if (_verifyingSubscription || paymentId == null || paymentId.isEmpty) {
+      return;
+    }
+    setState(() => _verifyingSubscription = true);
+    try {
+      final data = await _get(
+          'minipos/subscription/payments/${Uri.encodeComponent(paymentId)}/status');
+      final payment = data['payment'] is Map
+          ? Map<String, dynamic>.from(data['payment'] as Map)
+          : const <String, dynamic>{};
+      final status =
+          '${data['status'] ?? payment['status'] ?? ''}'.trim().toLowerCase();
+      if (data['paid'] == true || status == 'paid' || status == 'success') {
+        _clearSubscriptionPayment();
+        _api.clearMiniPosStatusCache();
+        await _load(forceRefresh: true, showLoader: false);
+        if (mounted) miniPosMessage(context, 'Subscription activated.');
+      } else if ({'failed', 'expired', 'terminated', 'cancelled', 'canceled'}
+          .contains(status)) {
+        _clearSubscriptionPayment();
+        if (!silent && mounted) {
+          miniPosMessage(context,
+              'Subscription payment failed or expired. Please try again.');
+        }
+      } else if ({'pending', 'open', 'created', 'active'}.contains(status)) {
+        if (!silent && mounted) {
+          miniPosMessage(context,
+              'Subscription payment is still pending. Complete it in the gateway and try again.');
+        }
+      } else if (!silent && mounted) {
+        miniPosMessage(context,
+            'Unable to confirm the subscription payment. Please try again.');
+      }
+    } catch (error) {
+      if (!silent && mounted) miniPosMessage(context, error);
+    } finally {
+      if (mounted) setState(() => _verifyingSubscription = false);
     }
   }
 
@@ -184,7 +396,7 @@ class _MiniPosPageState extends State<MiniPosPage> {
                     fontSize: 17,
                     fontWeight: FontWeight.w700)),
             actions: [
-              if (_connected && !_loading && _error == null) ...[
+              if (_salesEnabled) ...[
                 IconButton(
                     tooltip: 'Scan product IMEI',
                     onPressed: !_salesEnabled || _scanning ? null : _scan,
@@ -208,27 +420,41 @@ class _MiniPosPageState extends State<MiniPosPage> {
                     message: _error!,
                     onRetry: () => _load(forceRefresh: true),
                   )
-                : RefreshIndicator(
-                    onRefresh: () =>
-                        _load(forceRefresh: true, showLoader: false),
-                    child: MiniPosHomeContent(
-                      status: _vendorStatus,
-                      connected: _connected,
-                      onVendor: () => _open(const MiniPosVendorPage()),
-                      onOrders: _salesEnabled
-                          ? () => _open(const MiniPosOrdersPage())
-                          : null,
-                      onReports: _salesEnabled
-                          ? () => _open(const MiniPosReportsPage())
-                          : null,
-                      onInvoices: _salesEnabled
-                          ? () => _open(const MiniPosInvoicesPage())
-                          : null,
-                      onSettings: _salesEnabled
-                          ? () => _open(const MiniPosSettingsPage())
-                          : null,
-                    ),
-                  ),
+                : _subscription.blocked
+                    ? MiniPosSubscriptionPaywall(
+                        subscription: _subscription,
+                        paying: _payingSubscription || _verifyingSubscription,
+                        onPay: _paySubscription,
+                      )
+                    : RefreshIndicator(
+                        onRefresh: () =>
+                            _load(forceRefresh: true, showLoader: false),
+                        child: MiniPosHomeContent(
+                          status: _vendorStatus,
+                          connected: _connected,
+                          subscription: _subscription,
+                          now: widget.now,
+                          onSubscriptionExpired: () =>
+                              _load(forceRefresh: true, showLoader: false),
+                          subscriptionPaying:
+                              _payingSubscription || _verifyingSubscription,
+                          onRenewSubscription:
+                              _subscription.canRenew ? _paySubscription : null,
+                          onVendor: () => _open(const MiniPosVendorPage()),
+                          onOrders: _salesEnabled
+                              ? () => _open(const MiniPosOrdersPage())
+                              : null,
+                          onReports: _salesEnabled
+                              ? () => _open(const MiniPosReportsPage())
+                              : null,
+                          onInvoices: _salesEnabled
+                              ? () => _open(const MiniPosInvoicesPage())
+                              : null,
+                          onSettings: _salesEnabled
+                              ? () => _open(const MiniPosSettingsPage())
+                              : null,
+                        ),
+                      ),
       );
 }
 
@@ -236,12 +462,22 @@ class _MiniPosPageState extends State<MiniPosPage> {
 class MiniPosHomeContent extends StatelessWidget {
   final String status;
   final bool connected;
+  final MiniPosSubscriptionAccess subscription;
+  final DateTime Function() now;
+  final VoidCallback? onSubscriptionExpired;
+  final bool subscriptionPaying;
+  final VoidCallback? onRenewSubscription;
   final VoidCallback onVendor;
   final VoidCallback? onOrders, onReports, onInvoices, onSettings;
   const MiniPosHomeContent({
     super.key,
     required this.status,
     required this.connected,
+    this.subscription = const MiniPosSubscriptionAccess.unconfigured(),
+    this.now = DateTime.now,
+    this.onSubscriptionExpired,
+    this.subscriptionPaying = false,
+    this.onRenewSubscription,
     required this.onVendor,
     this.onOrders,
     this.onReports,
@@ -261,6 +497,32 @@ class MiniPosHomeContent extends StatelessWidget {
             if (!connected) ...[
               const SizedBox(height: 12),
               _VendorConnectionTip(status: status),
+            ],
+            if (subscription.shouldShowTimer(now())) ...[
+              const SizedBox(height: 12),
+              MiniPosSubscriptionCountdown(
+                subscription: subscription,
+                now: now,
+                onExpired: onSubscriptionExpired,
+              ),
+            ],
+            if (subscription.canRenew && onRenewSubscription != null) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: subscriptionPaying ? null : onRenewSubscription,
+                  icon: subscriptionPaying
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.autorenew_rounded),
+                  label: Text(subscriptionPaying
+                      ? 'Opening gateway…'
+                      : 'Renew subscription'),
+                ),
+              ),
             ],
             const SizedBox(height: 14),
             Text('Quick Actions',

@@ -765,13 +765,26 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
 
   Future<void> _showCardDiscountSheet(Map<String, dynamic> offer) async {
     if (_selecting || _selectedOffer != null) return;
+    int maximumCardAmount(Map<String, dynamic> value) {
+      final payable =
+          int.tryParse('${value['card_amount_paise'] ?? 0}') ?? 0;
+      final discount =
+          int.tryParse('${value['dealer_cashback_paise'] ?? 0}') ?? 0;
+      return int.tryParse(
+            '${value['card_amount_before_dealer_cashback_paise'] ?? ''}',
+          ) ??
+          payable + discount;
+    }
+
+    int payableAmount(Map<String, dynamic> value) =>
+        int.tryParse('${value['card_amount_paise'] ?? 0}') ?? 0;
+
     final controller = TextEditingController(
-      text: _dealerCashbackPaise == 0
-          ? ''
-          : (_dealerCashbackPaise / 100).toStringAsFixed(2),
+      text: (payableAmount(offer) / 100).toStringAsFixed(2),
     );
     var previewOffer = Map<String, dynamic>.from(offer);
     var maximum = _maximumDealerCashbackPaise ?? 0;
+    var maxAmountToPay = maximumCardAmount(previewOffer);
     var recalculating = false;
     var inputChanged = false;
     var requiresLossAcceptance =
@@ -821,12 +834,12 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                           color: AppColors.primary.withValues(alpha: .1),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Icon(Icons.discount_outlined,
+                        child: Icon(Icons.credit_card_outlined,
                             color: AppColors.primary),
                       ),
                       Expanded(
                         child: Text(
-                          'Card discount',
+                          'Card payment',
                           style: Theme.of(sheetContext)
                               .textTheme
                               .titleLarge
@@ -846,20 +859,13 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                     ]),
                     const SizedBox(height: 8),
                     const Text(
-                      'Enter the discount you want to give the customer. The discount will be deducted from your final payout.',
+                      'Enter the amount to collect from the customer.',
                       style: TextStyle(color: Colors.black87),
                     ),
                     const SizedBox(height: 14),
                     _summaryRow(
                       'Max amount to pay',
-                      previewOffer[
-                              'card_amount_before_dealer_cashback_paise'] ??
-                          ((int.tryParse(
-                                      '${previewOffer['card_amount_paise'] ?? 0}') ??
-                                  0) +
-                              (int.tryParse(
-                                      '${previewOffer['dealer_cashback_paise'] ?? 0}') ??
-                                  0)),
+                      maxAmountToPay,
                       strong: true,
                     ),
                     const SizedBox(height: 12),
@@ -876,11 +882,10 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                         ),
                       ],
                       decoration: InputDecoration(
-                        labelText: 'Discount amount',
+                        labelText: 'Amount to pay',
                         prefixText: '₹ ',
-                        helperText: maximum > 0
-                            ? 'Maximum allowed: ${miniPosMoney(maximum)}'
-                            : null,
+                        helperText:
+                            'Enter the amount the customer will pay.',
                         errorText: validationMessage,
                         border: const OutlineInputBorder(),
                       ),
@@ -903,14 +908,22 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                                 final paise = rupees == null
                                     ? null
                                     : (rupees * 100).round();
-                                if (paise == null || paise < 0) {
+                                if (paise == null || paise <= 0) {
                                   setSheetState(() => validationMessage =
-                                      'Enter a valid discount amount.');
+                                      'Enter a valid amount to pay.');
                                   return;
                                 }
-                                if (paise > maximum) {
+                                if (paise > maxAmountToPay) {
                                   setSheetState(() => validationMessage =
-                                      'Maximum allowed is ${miniPosMoney(maximum)}.');
+                                      'Amount cannot be more than ${miniPosMoney(maxAmountToPay)}.');
+                                  return;
+                                }
+                                final discountPaise = maxAmountToPay - paise;
+                                if (discountPaise > maximum) {
+                                  final minimumPayable =
+                                      maxAmountToPay - maximum;
+                                  setSheetState(() => validationMessage =
+                                      'Minimum amount to pay is ${miniPosMoney(minimumPayable)}.');
                                   return;
                                 }
                                 setSheetState(() {
@@ -923,7 +936,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                                     {
                                       'imei': _imei,
                                       'card_profile': _profileValue,
-                                      'dealer_cashback_paise': paise,
+                                      'dealer_cashback_paise': discountPaise,
                                     },
                                   );
                                   if (!mounted || !sheetContext.mounted) return;
@@ -947,6 +960,12 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                                         Map<String, dynamic>.from(updated);
                                     maximum =
                                         _maximumDealerCashbackPaise ?? maximum;
+                                    maxAmountToPay =
+                                        maximumCardAmount(previewOffer);
+                                    controller.text = (payableAmount(
+                                                previewOffer) /
+                                            100)
+                                        .toStringAsFixed(2);
                                     inputChanged = false;
                                     requiresLossAcceptance = (int.tryParse(
                                                 '${updated['dealer_profit_paise'] ?? 0}') ??
@@ -958,7 +977,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                                   if (sheetContext.mounted) {
                                     setSheetState(() => validationMessage =
                                         _message(error,
-                                            'Unable to recalculate the card discount.'));
+                                            'Unable to recalculate the card payment.'));
                                   }
                                 } finally {
                                   if (sheetContext.mounted) {
@@ -967,7 +986,9 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                                 }
                               },
                         child: Text(
-                          recalculating ? 'Recalculating…' : 'Recalculate',
+                          recalculating
+                              ? 'Recalculating…'
+                              : 'Recalculate payout',
                         ),
                       ),
                     ),
@@ -1605,14 +1626,22 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
             child: SegmentedButton<MiniPosPaymentMode>(
               key: const ValueKey('payment-mode-selector'),
               segments: [
+                const ButtonSegment(
+                  value: MiniPosPaymentMode.emi,
+                  label: Text(
+                    'No Cost EMI\n(With Cash Back)',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11, height: 1.05),
+                  ),
+                ),
+                const ButtonSegment(
+                    value: MiniPosPaymentMode.card, label: Text('Card')),
                 if (_hasFinanceOffers)
                   const ButtonSegment(
                       value: MiniPosPaymentMode.finance,
-                      label: Text('Finance')),
-                const ButtonSegment(
-                    value: MiniPosPaymentMode.emi, label: Text('EMI')),
-                const ButtonSegment(
-                    value: MiniPosPaymentMode.card, label: Text('Card')),
+                      label: Text('Cardless EMI',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 11))),
               ],
               selected: {_paymentMode},
               style: ButtonStyle(
@@ -1661,7 +1690,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                   color: AppColors.primary, size: 28),
               const SizedBox(height: 8),
               const Text(
-                'No Finance plans',
+                'No Cardless EMI plans',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
@@ -1697,7 +1726,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         child: Text(switch (_paymentMode) {
           MiniPosPaymentMode.card => 'Card payment is not available right now.',
           MiniPosPaymentMode.emi =>
-            'No EMI plan is available for this payment.',
+            'No Cost EMI plan is available for this payment.',
           MiniPosPaymentMode.finance =>
             'No Cardless EMI plan is available for this payment.',
         }),
@@ -1710,7 +1739,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         switch (_paymentMode) {
           MiniPosPaymentMode.card => 'Pay the full amount by card.',
           MiniPosPaymentMode.emi =>
-            'Choose from No Cost EMI and Card EMI estimates. Final eligibility is confirmed in the gateway.',
+            'Choose a No Cost EMI estimate with cashback. Final eligibility is confirmed in the gateway.',
           MiniPosPaymentMode.finance =>
             'Choose a Cardless EMI estimate. Final eligibility is confirmed in the gateway.',
         },
@@ -1775,7 +1804,11 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
             clipBehavior: Clip.antiAlias,
             child: ExpansionTile(
               key: PageStorageKey<String>('emi-bank-${banks[index].key}'),
-              initiallyExpanded: index == 0,
+              // Keep No Cost EMI banks collapsed on first load so the dealer
+              // can scan the full bank list before choosing one. Preserve the
+              // existing Cardless EMI convenience of opening its first result.
+              initiallyExpanded:
+                  _paymentMode == MiniPosPaymentMode.finance && index == 0,
               leading: Container(
                 width: 36,
                 height: 36,
