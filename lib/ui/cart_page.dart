@@ -23,7 +23,6 @@ import 'package:waioz/ui/widgets/login_prompt.dart';
 import 'package:waioz/ui/widgets/loyalty_earn_preview.dart';
 import 'package:waioz/ui/widgets/loyalty_checkout_widget.dart';
 import 'package:waioz/ui/widgets/no_orders_widget.dart';
-import 'package:waioz/ui/widgets/payment_method_bottom_sheet.dart';
 import 'package:waioz/ui/icici_payment_page.dart';
 import 'package:waioz/ui/product_detail_page.dart';
 import 'package:waioz/ui/widgets/product_recommendation_section.dart';
@@ -2098,36 +2097,43 @@ class _CartPageState extends State<CartPage>
     }
   }
 
-  void showPaymentMethodsBottomSheet(
-      BuildContext context, List<PaymentProvider> paymentProviders) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return PaymentMethodsBottomSheet(
-          paymentProviders: paymentProviders,
-          providerId: pp_id,
-          walletBalance: walletBalance > 0 ? walletBalance : null,
-          onPaymentSelected: (PaymentProvider paymentProvider) {
-            // When wallet + loyalty already cover the full order, the gateway
-            // payable is 0. Real gateways reject 0-amount sessions, so the
-            // customer's selection would silently flip back to COD. Tell them
-            // why instead of letting the UI pretend the change took.
-            if (_displayTotalAmount() <= 0 &&
-                paymentProvider.id != 'pp_system_default') {
-              AppUtils.showToast(
-                'Your order is fully covered. Free orders can be placed only via Cash on Delivery.',
-              );
-              return;
-            }
-            if (pp_id != paymentProvider.id) {
-              updatePaymentMethod(paymentProvider.id!);
-            }
-          },
-        );
-      },
-    );
+  void _selectPaymentProvider(PaymentProvider paymentProvider) {
+    final providerId = paymentProvider.id;
+    if (providerId == null || providerId == pp_id || cartLoading) return;
+
+    // When wallet + loyalty already cover the full order, the gateway payable
+    // is 0. Real gateways reject 0-amount sessions, so keep the current rule.
+    if (_displayTotalAmount() <= 0 && providerId != 'pp_system_default') {
+      AppUtils.showToast(
+        'Your order is fully covered. Free orders can be placed only via Cash on Delivery.',
+      );
+      return;
+    }
+
+    updatePaymentMethod(providerId);
+  }
+
+  String _providerSubtitle(String? providerId) {
+    switch (providerId) {
+      case 'pp_razorpay_razorpay':
+      case 'pp_payu_payu':
+      case 'pp_paytm_paytm':
+        return 'UPI, cards and more';
+      case 'pp_icici_icici':
+        return 'Secure bank payment';
+      case 'pp_neft_neft':
+        return 'Bank transfer';
+      case 'pp_wallet_wallet':
+        return walletBalance > 0
+            ? 'Balance: ${CurrencyUtil.appendCurrency(walletBalance.toStringAsFixed(2))}'
+            : 'Pay from wallet';
+      case 'pp_stripe_stripe':
+        return 'Credit or debit card';
+      case 'pp_system_default':
+        return 'Pay on delivery';
+      default:
+        return 'Select payment method';
+    }
   }
 
   void showCalculationBottomSheet(
@@ -2843,7 +2849,6 @@ class _CartPageState extends State<CartPage>
 
   // ===== Payment Method Card =====
   Widget _buildPaymentMethodCard() {
-    final providerName = _getProviderName(pp_id, paymentProviders);
     final providers = isSplitPaymentMode
         ? paymentProviders.where((p) => p.id != 'pp_wallet_wallet').toList()
         : paymentProviders;
@@ -2862,51 +2867,117 @@ class _CartPageState extends State<CartPage>
         ],
         border: Border.all(color: const Color(0xFFE5E7EC)),
       ),
-      child: InkWell(
-        onTap: () => showPaymentMethodsBottomSheet(context, providers),
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: _providerColor(pp_id).withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(_providerIcon(pp_id),
-                    color: _providerColor(pp_id), size: 20),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Payment Method',
+              style: UiTypography.cardTitle().copyWith(
+                fontSize: 15,
+                letterSpacing: -0.2,
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Payment Method',
-                      style: UiTypography.cardTitle().copyWith(
-                        fontSize: 15,
-                        letterSpacing: -0.2,
+            ),
+            const SizedBox(height: 3),
+            Text(
+              'Select how you would like to pay',
+              style: UiTypography.cardMeta(),
+            ),
+            const SizedBox(height: 14),
+            if (providers.isEmpty)
+              Text(
+                'No payment methods available',
+                style: UiTypography.cardMeta(),
+              )
+            else
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: providers.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  childAspectRatio: 1.9,
+                ),
+                itemBuilder: (context, index) {
+                  final provider = providers[index];
+                  final providerId = provider.id;
+                  final isSelected = pp_id == providerId;
+                  final color = _providerColor(providerId);
+
+                  return InkWell(
+                    onTap: cartLoading
+                        ? null
+                        : () => _selectPaymentProvider(provider),
+                    borderRadius: BorderRadius.circular(12),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? color.withValues(alpha: 0.08)
+                            : const Color(0xFFF8F8F8),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isSelected ? color : const Color(0xFFE5E7EC),
+                          width: isSelected ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  color: color.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(
+                                  _providerIcon(providerId),
+                                  color: color,
+                                  size: 18,
+                                ),
+                              ),
+                              const Spacer(),
+                              Icon(
+                                isSelected
+                                    ? Icons.check_circle_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                                color:
+                                    isSelected ? color : AppColors.textColor50,
+                                size: 20,
+                              ),
+                            ],
+                          ),
+                          const Spacer(),
+                          Text(
+                            _getProviderName(providerId, providers),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: UiTypography.cardTitle().copyWith(
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _providerSubtitle(providerId),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: UiTypography.cardMeta().copyWith(
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      providerName,
-                      style: UiTypography.cardMeta(),
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
-              Text(
-                'Change',
-                style: UiTypography.cardAction(color: AppColors.primary),
-              ),
-              const SizedBox(width: 2),
-              Icon(Icons.chevron_right_rounded,
-                  color: AppColors.primary, size: 20),
-            ],
-          ),
+          ],
         ),
       ),
     );
