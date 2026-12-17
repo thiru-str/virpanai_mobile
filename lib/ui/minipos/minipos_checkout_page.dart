@@ -60,6 +60,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   final _remarks = TextEditingController();
   final _phone = TextEditingController();
   final _ownerPin = TextEditingController();
+  final _cardAmount = TextEditingController();
 
   MiniPosCardProfile _profile = MiniPosCardProfile.corporate;
   MiniPosPaymentMode _paymentMode = MiniPosPaymentMode.emi;
@@ -71,6 +72,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   bool _startingPayment = false;
   bool _verifyingPayment = false;
   bool _cancellingPayment = false;
+  bool _recalculatingCardAmount = false;
   bool _showDealerMargins = false;
   String? _quoteToken;
   String? _selectedOfferId;
@@ -78,6 +80,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   Map<String, dynamic>? _selectedOffer;
   Map<String, dynamic>? _dealerReview;
   String? _reasonTag;
+  String? _cardAmountError;
   List<Map<String, dynamic>> _offers = const [];
   bool _hostedEmiBindingAvailable = true;
   bool _dealerActionRequired = false;
@@ -85,7 +88,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   int _confirmationsCompleted = 0;
   int _dealerCashbackPaise = 0;
   int? _maximumDealerCashbackPaise;
-  int? _dealerProfitPaise;
   String? _appOrderId;
   String? _cashfreeOrderId;
   String? _paymentSessionId;
@@ -135,20 +137,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     return value == 'personal' ? 'personal' : 'corporate';
   }
 
-  bool get _canAdjustDealerCashback =>
-      _stage == MiniPosCheckoutStage.review &&
-      _quoteToken?.isNotEmpty == true &&
-      (_maximumDealerCashbackPaise ?? 0) > 0 &&
-      _visibleOffers.any((offer) => offer['selectable'] != false) &&
-      _selectedOffer == null &&
-      !_loadingQuote &&
-      !_selecting &&
-      !_hasPendingPayment;
-
-  String get _dealerCashbackTooltip => _canAdjustDealerCashback
-      ? 'Give dealer cashback'
-      : 'Dealer cashback is not available right now';
-
   String? _singleCardOfferId(List<Map<String, dynamic>> offers) {
     final cards = offers
         .where((offer) =>
@@ -173,6 +161,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     _phone.dispose();
     _ownerPin.clear();
     _ownerPin.dispose();
+    _cardAmount.dispose();
     super.dispose();
   }
 
@@ -361,6 +350,13 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
 
   void _applyQuote(Map<String, dynamic> data, {bool replaceOffers = false}) {
     final parsed = _parseOffers(data);
+    final cardOffer = parsed.cast<Map<String, dynamic>?>().firstWhere(
+          (offer) =>
+              '${offer?['card_profile']}'.toLowerCase() == 'corporate' &&
+              offer != null &&
+              _planType(offer) == 'CARD',
+          orElse: () => null,
+        );
     setState(() {
       _quoteToken = '${data['quote_token'] ?? _quoteToken ?? ''}';
       if (data['product'] is Map) {
@@ -382,9 +378,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
             '${data['maximum_dealer_cashback_paise'] ?? ''}',
           ) ??
           _maximumDealerCashbackPaise;
-      _dealerProfitPaise =
-          int.tryParse('${data['dealer_profit_paise'] ?? ''}') ??
-              _dealerProfitPaise;
       final approval = data['approval'] is Map ? data['approval'] as Map : null;
       _confirmationsRequired = int.tryParse(
               '${data['confirmations_required'] ?? approval?['confirmations_required'] ?? 0}') ??
@@ -396,6 +389,11 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
           _confirmationsCompleted < _confirmationsRequired;
       _hostedEmiBindingAvailable =
           data['hosted_emi_binding_available'] != false;
+      if (cardOffer != null) {
+        final payable = _cardPayableAmount(cardOffer);
+        _cardAmount.text = (payable / 100).toStringAsFixed(2);
+        _cardAmountError = null;
+      }
     });
   }
 
@@ -530,546 +528,131 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     await _selectOffer(cardLossAccepted: isCard && lossAccepted);
   }
 
-  Future<bool> _confirmDealerCashback(
-    BuildContext context,
-    int cashbackPaise,
-  ) async {
-    final removing = cashbackPaise == 0;
-    final currentProfit = _dealerProfitPaise;
-    final cashbackIncrease = cashbackPaise - _dealerCashbackPaise;
-    final causesLoss = !removing &&
-        currentProfit != null &&
-        currentProfit - cashbackIncrease < 0;
-    final formatted = miniPosMoney(cashbackPaise);
-    final amount = (formatted.endsWith('.00')
-            ? formatted.substring(0, formatted.length - 3)
-            : formatted)
-        .replaceFirst('₹', '₹ ');
-    var acceptsLoss = false;
+  int _cardPayableAmount(Map<String, dynamic> offer) =>
+      int.tryParse('${offer['card_amount_paise'] ?? 0}') ?? 0;
+
+  int _maximumCardAmount(Map<String, dynamic> offer) {
+    final payable = _cardPayableAmount(offer);
+    final cashback =
+        int.tryParse('${offer['dealer_cashback_paise'] ?? 0}') ?? 0;
+    return int.tryParse(
+          '${offer['card_amount_before_dealer_cashback_paise'] ?? ''}',
+        ) ??
+        payable + cashback;
+  }
+
+  Future<bool> _confirmCardLoss() async {
+    var accepted = false;
     return await showDialog<bool>(
           context: context,
-          builder: (dialogContext) => StatefulBuilder(
-            builder: (dialogContext, setDialogState) => AlertDialog(
-              title: Text(removing
-                  ? 'Remove dealer cashback?'
-                  : 'Confirm dealer cashback'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    removing
-                        ? 'This will remove the dealer cashback and restore your payout. Do you want to recalculate the plans?'
-                        : '$amount will be deducted from your final payout, Do you want to recalculate the plans?',
+          builder: (dialogContext) => MiniPosTheme(
+            child: StatefulBuilder(
+              builder: (dialogContext, setDialogState) => AlertDialog(
+                title: const Text('Confirm amount to pay'),
+                content: CheckboxListTile(
+                  key: const ValueKey('card-loss-acceptance'),
+                  value: accepted,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    'I accept the loss and wish to proceed with this amount',
                     style: Theme.of(dialogContext).textTheme.bodyMedium,
                   ),
-                  if (causesLoss) ...[
-                    const SizedBox(height: 14),
-                    CheckboxListTile(
-                      key: const ValueKey('dealer-cashback-loss-acceptance'),
-                      value: acceptsLoss,
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(
-                        'I accept the loss and wish to proceed with the cashback',
-                        style: Theme.of(dialogContext).textTheme.bodyMedium,
-                      ),
-                      onChanged: (value) => setDialogState(
-                        () => acceptsLoss = value == true,
-                      ),
-                    ),
-                  ],
+                  onChanged: (value) => setDialogState(
+                    () => accepted = value == true,
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    key: const ValueKey('confirm-card-loss'),
+                    onPressed: accepted
+                        ? () => Navigator.of(dialogContext).pop(true)
+                        : null,
+                    child: const Text('Continue'),
+                  ),
                 ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  key: const ValueKey('confirm-dealer-cashback'),
-                  onPressed: causesLoss && !acceptsLoss
-                      ? null
-                      : () => Navigator.of(dialogContext).pop(true),
-                  child: const Text('Confirm & recalculate'),
-                ),
-              ],
             ),
           ),
         ) ??
         false;
   }
 
-  Future<void> _showDealerCashbackSheet() async {
-    if (!_canAdjustDealerCashback) return;
-    final maximum = _maximumDealerCashbackPaise!;
-    final controller = TextEditingController(
-      text: _dealerCashbackPaise == 0
-          ? ''
-          : (_dealerCashbackPaise / 100).toStringAsFixed(2),
-    );
-    String? validationMessage;
-
-    final contribution = await showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      useSafeArea: true,
-      builder: (sheetContext) => MiniPosTheme(
-        child: StatefulBuilder(
-          builder: (sheetContext, setSheetState) => Padding(
-            padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
-            child: Container(
-              key: const ValueKey('dealer-cashback-sheet'),
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-              decoration: const BoxDecoration(
-                gradient: AppColors.linearGradient,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 14),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: .45),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                    ),
-                    Row(children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        margin: const EdgeInsets.only(right: 10),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: .1),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(Icons.percent_rounded,
-                            color: AppColors.primary),
-                      ),
-                      Expanded(
-                        child: Text(
-                          'Dealer cashback',
-                          style: Theme.of(sheetContext)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(
-                                  color: AppColors.primary,
-                                  fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Close',
-                        onPressed: () => Navigator.of(sheetContext).pop(),
-                        icon: Icon(Icons.close, color: AppColors.primary),
-                      ),
-                    ]),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Enter the cashback amount you want to give the customer.',
-                      style: TextStyle(color: Colors.black87),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Maximum allowed: ${miniPosMoney(maximum)}',
-                      style: const TextStyle(
-                          color: Colors.black54, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      key: const ValueKey('dealer-cashback-input'),
-                      controller: controller,
-                      autofocus: true,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(
-                            RegExp(r'^\d{0,7}(\.\d{0,2})?')),
-                      ],
-                      decoration: InputDecoration(
-                        labelText: 'Dealer cashback amount',
-                        prefixText: '₹ ',
-                        helperText: 'Enter ₹0 to remove the dealer cashback.',
-                        errorText: validationMessage,
-                        border: const OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => setSheetState(
-                        () => validationMessage = null,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        key: const ValueKey('apply-dealer-cashback'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: () async {
-                          final rupees =
-                              double.tryParse(controller.text.trim());
-                          final paise =
-                              rupees == null ? null : (rupees * 100).round();
-                          if (paise == null || paise < 0) {
-                            setSheetState(() =>
-                                validationMessage = 'Enter a valid amount.');
-                            return;
-                          }
-                          if (paise > maximum) {
-                            setSheetState(() => validationMessage =
-                                'Maximum allowed is ${miniPosMoney(maximum)}.');
-                            return;
-                          }
-                          if (!await _confirmDealerCashback(
-                            sheetContext,
-                            paise,
-                          )) {
-                            return;
-                          }
-                          if (!sheetContext.mounted) return;
-                          Navigator.of(sheetContext).pop(paise);
-                        },
-                        child: const Text('Recalculate plans'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    // Modal routes finish their reverse animation after `pop` completes. Keep
-    // the field controller alive until the closing sheet is fully detached.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    controller.dispose();
-    if (!mounted || contribution == null) return;
-
-    setState(() {
-      _selectedOfferId = null;
-      _selectedOffer = null;
-      _dealerReview = null;
-      _ownerPin.clear();
-    });
-    await _calculateOffers(dealerCashbackPaise: contribution);
-  }
-
-  Future<void> _showCardDiscountSheet(Map<String, dynamic> offer) async {
-    if (_selecting || _selectedOffer != null) return;
-    int maximumCardAmount(Map<String, dynamic> value) {
-      final payable =
-          int.tryParse('${value['card_amount_paise'] ?? 0}') ?? 0;
-      final discount =
-          int.tryParse('${value['dealer_cashback_paise'] ?? 0}') ?? 0;
-      return int.tryParse(
-            '${value['card_amount_before_dealer_cashback_paise'] ?? ''}',
-          ) ??
-          payable + discount;
+  Future<void> _continueCardPayment(Map<String, dynamic> offer) async {
+    if (_selecting || _recalculatingCardAmount || _selectedOffer != null) {
+      return;
+    }
+    final raw = _cardAmount.text.trim();
+    final rupees = raw.isEmpty ? null : double.tryParse(raw);
+    final amountPaise = rupees == null ? null : (rupees * 100).round();
+    final maximumAmount = _maximumCardAmount(offer);
+    final maximumCashback = _maximumDealerCashbackPaise ?? 0;
+    if (amountPaise == null || amountPaise <= 0) {
+      setState(() => _cardAmountError = 'Enter a valid amount to pay.');
+      return;
+    }
+    if (amountPaise > maximumAmount) {
+      setState(() => _cardAmountError =
+          'Amount cannot be more than ${miniPosMoney(maximumAmount)}.');
+      return;
+    }
+    final cashbackPaise = maximumAmount - amountPaise;
+    if (cashbackPaise > maximumCashback) {
+      setState(() => _cardAmountError =
+          'Minimum amount to pay is ${miniPosMoney(maximumAmount - maximumCashback)}.');
+      return;
     }
 
-    int payableAmount(Map<String, dynamic> value) =>
-        int.tryParse('${value['card_amount_paise'] ?? 0}') ?? 0;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _recalculatingCardAmount = true;
+      _cardAmountError = null;
+    });
+    try {
+      var selected = offer;
+      if (_cardPayableAmount(offer) != amountPaise ||
+          (int.tryParse('${offer['dealer_cashback_paise'] ?? 0}') ?? 0) !=
+              cashbackPaise) {
+        final data = await _post('minipos/emi/quotes/start', {
+          'imei': _imei,
+          if (RegExp(r'^[6-9]\d{9}$').hasMatch(_phone.text.trim()))
+            'customer_phone': _phone.text.trim(),
+          'card_profile': _profileValue,
+          'dealer_cashback_paise': cashbackPaise,
+        });
+        if (!mounted) return;
+        _applyQuote(data, replaceOffers: true);
+        final updated = _offers.cast<Map<String, dynamic>?>().firstWhere(
+              (row) =>
+                  row?['card_profile'] == _profileValue &&
+                  row != null &&
+                  _planType(row) == 'CARD',
+              orElse: () => null,
+            );
+        if (updated == null) {
+          throw const MiniPosException(
+              'Card payment is not available for this amount.');
+        }
+        selected = updated;
+      }
 
-    final controller = TextEditingController(
-      text: (payableAmount(offer) / 100).toStringAsFixed(2),
-    );
-    var previewOffer = Map<String, dynamic>.from(offer);
-    var maximum = _maximumDealerCashbackPaise ?? 0;
-    var maxAmountToPay = maximumCardAmount(previewOffer);
-    var recalculating = false;
-    var inputChanged = false;
-    var requiresLossAcceptance =
-        (int.tryParse('${previewOffer['dealer_profit_paise'] ?? 0}') ?? 0) < 0;
-    var acceptsLoss = false;
-    String? validationMessage;
-
-    final continueWithCard = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      useSafeArea: true,
-      builder: (sheetContext) => MiniPosTheme(
-        child: StatefulBuilder(
-          builder: (sheetContext, setSheetState) => Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-            ),
-            child: Container(
-              key: const ValueKey('card-discount-sheet'),
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-              decoration: const BoxDecoration(
-                gradient: AppColors.linearGradient,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 14),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: .45),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                    ),
-                    Row(children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        margin: const EdgeInsets.only(right: 10),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: .1),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(Icons.credit_card_outlined,
-                            color: AppColors.primary),
-                      ),
-                      Expanded(
-                        child: Text(
-                          'Card payment',
-                          style: Theme.of(sheetContext)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Close',
-                        onPressed: recalculating
-                            ? null
-                            : () => Navigator.of(sheetContext).pop(),
-                        icon: Icon(Icons.close, color: AppColors.primary),
-                      ),
-                    ]),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Enter the amount to collect from the customer.',
-                      style: TextStyle(color: Colors.black87),
-                    ),
-                    const SizedBox(height: 14),
-                    _summaryRow(
-                      'Max amount to pay',
-                      maxAmountToPay,
-                      strong: true,
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      key: const ValueKey('card-discount-input'),
-                      controller: controller,
-                      autofocus: true,
-                      enabled: !recalculating,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(
-                          RegExp(r'^\d{0,7}(\.\d{0,2})?'),
-                        ),
-                      ],
-                      decoration: InputDecoration(
-                        labelText: 'Amount to pay',
-                        prefixText: '₹ ',
-                        helperText:
-                            'Enter the amount the customer will pay.',
-                        errorText: validationMessage,
-                        border: const OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => setSheetState(() {
-                        inputChanged = true;
-                        validationMessage = null;
-                      }),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton(
-                        key: const ValueKey('recalculate-card-discount'),
-                        onPressed: recalculating
-                            ? null
-                            : () async {
-                                final raw = controller.text.trim();
-                                final rupees =
-                                    raw.isEmpty ? 0.0 : double.tryParse(raw);
-                                final paise = rupees == null
-                                    ? null
-                                    : (rupees * 100).round();
-                                if (paise == null || paise <= 0) {
-                                  setSheetState(() => validationMessage =
-                                      'Enter a valid amount to pay.');
-                                  return;
-                                }
-                                if (paise > maxAmountToPay) {
-                                  setSheetState(() => validationMessage =
-                                      'Amount cannot be more than ${miniPosMoney(maxAmountToPay)}.');
-                                  return;
-                                }
-                                final discountPaise = maxAmountToPay - paise;
-                                if (discountPaise > maximum) {
-                                  final minimumPayable =
-                                      maxAmountToPay - maximum;
-                                  setSheetState(() => validationMessage =
-                                      'Minimum amount to pay is ${miniPosMoney(minimumPayable)}.');
-                                  return;
-                                }
-                                setSheetState(() {
-                                  recalculating = true;
-                                  validationMessage = null;
-                                });
-                                try {
-                                  final data = await _post(
-                                    'minipos/emi/quotes/start',
-                                    {
-                                      'imei': _imei,
-                                      'card_profile': _profileValue,
-                                      'dealer_cashback_paise': discountPaise,
-                                    },
-                                  );
-                                  if (!mounted || !sheetContext.mounted) return;
-                                  _applyQuote(data, replaceOffers: true);
-                                  final updated = _offers
-                                      .cast<Map<String, dynamic>?>()
-                                      .firstWhere(
-                                        (row) =>
-                                            row?['card_profile'] ==
-                                                _profileValue &&
-                                            _planType(row!) == 'CARD',
-                                        orElse: () => null,
-                                      );
-                                  if (updated == null) {
-                                    throw const MiniPosException(
-                                      'Card payment is not available for this discount.',
-                                    );
-                                  }
-                                  setSheetState(() {
-                                    previewOffer =
-                                        Map<String, dynamic>.from(updated);
-                                    maximum =
-                                        _maximumDealerCashbackPaise ?? maximum;
-                                    maxAmountToPay =
-                                        maximumCardAmount(previewOffer);
-                                    controller.text = (payableAmount(
-                                                previewOffer) /
-                                            100)
-                                        .toStringAsFixed(2);
-                                    inputChanged = false;
-                                    requiresLossAcceptance = (int.tryParse(
-                                                '${updated['dealer_profit_paise'] ?? 0}') ??
-                                            0) <
-                                        0;
-                                    acceptsLoss = false;
-                                  });
-                                } catch (error) {
-                                  if (sheetContext.mounted) {
-                                    setSheetState(() => validationMessage =
-                                        _message(error,
-                                            'Unable to recalculate the card payment.'));
-                                  }
-                                } finally {
-                                  if (sheetContext.mounted) {
-                                    setSheetState(() => recalculating = false);
-                                  }
-                                }
-                              },
-                        child: Text(
-                          recalculating
-                              ? 'Recalculating…'
-                              : 'Recalculate payout',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Container(
-                      key: const ValueKey('card-discount-summary'),
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: .72),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: AppColors.primary.withValues(alpha: .22),
-                        ),
-                      ),
-                      child: Column(children: [
-                        _summaryRow(
-                          'Amount to pay',
-                          previewOffer['card_amount_paise'],
-                          strong: true,
-                        ),
-                        _summaryRow(
-                          'Discount',
-                          previewOffer['dealer_cashback_paise'] ?? 0,
-                        ),
-                        _summaryRow(
-                          'Final payout',
-                          previewOffer['final_dealer_payout_paise'],
-                          strong: true,
-                        ),
-                      ]),
-                    ),
-                    if (requiresLossAcceptance) ...[
-                      const SizedBox(height: 10),
-                      CheckboxListTile(
-                        key: const ValueKey('card-discount-loss-acceptance'),
-                        value: acceptsLoss,
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: const Text(
-                          'I accept the loss and wish to proceed with the discount',
-                        ),
-                        onChanged: recalculating
-                            ? null
-                            : (value) => setSheetState(
-                                  () => acceptsLoss = value == true,
-                                ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        key: const ValueKey('card-discount-continue'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: recalculating ||
-                                inputChanged ||
-                                (requiresLossAcceptance && !acceptsLoss)
-                            ? null
-                            : () => Navigator.of(sheetContext).pop(true),
-                        child: const Text('Continue'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    controller.dispose();
-    if (!mounted || continueWithCard != true) return;
-    await _chooseAndSelectOffer(
-      previewOffer,
-      lossAccepted: acceptsLoss,
-    );
+      final requiresLossAcceptance =
+          (int.tryParse('${selected['dealer_profit_paise'] ?? 0}') ?? 0) < 0;
+      final lossAccepted = !requiresLossAcceptance || await _confirmCardLoss();
+      if (!mounted || !lossAccepted) return;
+      await _chooseAndSelectOffer(selected, lossAccepted: lossAccepted);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _cardAmountError =
+            _message(error, 'Unable to calculate the card payment.'));
+      }
+    } finally {
+      if (mounted) setState(() => _recalculatingCardAmount = false);
+    }
   }
 
   Future<void> _selectOffer({bool cardLossAccepted = false}) async {
@@ -1461,25 +1044,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                             : Icons.visibility_outlined,
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: IconButton(
-                        key: const ValueKey('dealer-cashback-action'),
-                        tooltip: _dealerCashbackTooltip,
-                        style: IconButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          disabledForegroundColor:
-                              Colors.white.withValues(alpha: .42),
-                          backgroundColor: Colors.white.withValues(alpha: .14),
-                          disabledBackgroundColor:
-                              Colors.white.withValues(alpha: .06),
-                        ),
-                        onPressed: _canAdjustDealerCashback
-                            ? _showDealerCashbackSheet
-                            : null,
-                        icon: const Icon(Icons.card_giftcard_rounded),
-                      ),
-                    ),
                   ]
                 : null,
           ),
@@ -1737,7 +1301,8 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       const SizedBox(height: 4),
       Text(
         switch (_paymentMode) {
-          MiniPosPaymentMode.card => 'Pay the full amount by card.',
+          MiniPosPaymentMode.card =>
+            'Enter the amount to collect from the customer.',
           MiniPosPaymentMode.emi =>
             'Choose a No Cost EMI estimate with cashback. Final eligibility is confirmed in the gateway.',
           MiniPosPaymentMode.finance =>
@@ -1987,12 +1552,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     final months = int.tryParse('${offer['tenure_months'] ?? 0}') ?? 0;
     final isEmiPlan = months > 0;
     if (isEmiPlan) return _emiPlanTile(offer);
-    final cardAmount = int.tryParse('${offer['card_amount_paise'] ?? ''}');
-    final dealerDiscount =
-        int.tryParse('${offer['dealer_cashback_paise'] ?? 0}') ?? 0;
-    final maximumCardAmount =
-        offer['card_amount_before_dealer_cashback_paise'] ??
-            (cardAmount == null ? null : cardAmount + dealerDiscount);
     final interestRate = _interestRateText(offer);
     final title = type == 'CARD' ? 'Card payment' : '$months-month estimate';
     final planSubtitle =
@@ -2080,19 +1639,43 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                 style: const TextStyle(color: Colors.black54),
               ),
             const SizedBox(height: 6),
-            _summaryRow(
-                type == 'CARD' ? 'Max amount to pay' : 'Card amount',
-                type == 'CARD'
-                    ? maximumCardAmount
-                    : offer['card_amount_paise'] ??
-                        offer['customer_payable_paise'],
-                strong: true),
+            if (type == 'CARD')
+              TextField(
+                key: const ValueKey('card-amount-input'),
+                controller: _cardAmount,
+                enabled: !_selecting && !_recalculatingCardAmount,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(
+                    RegExp(r'^\d{0,7}(\.\d{0,2})?'),
+                  ),
+                ],
+                decoration: InputDecoration(
+                  labelText: 'Amount to pay',
+                  prefixText: '₹ ',
+                  errorText: _cardAmountError,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (_) {
+                  if (_cardAmountError != null) {
+                    setState(() => _cardAmountError = null);
+                  }
+                },
+              )
+            else
+              _summaryRow(
+                'Card amount',
+                offer['card_amount_paise'] ?? offer['customer_payable_paise'],
+                strong: true,
+              ),
             if (months > 0 && offer['monthly_emi_paise'] != null)
               _summaryRow('Monthly payment', offer['monthly_emi_paise']),
-            if (offer['cashback_paise'] != null)
+            if (type != 'CARD' && offer['cashback_paise'] != null)
               _summaryRow('Cashback', offer['cashback_paise']),
-            if ((int.tryParse('${offer['dealer_cashback_paise'] ?? 0}') ?? 0) >
-                0)
+            if (type != 'CARD' &&
+                (int.tryParse('${offer['dealer_cashback_paise'] ?? 0}') ?? 0) >
+                    0)
               _summaryRow('Dealer cashback', offer['dealer_cashback_paise']),
             if (_showDealerMargins) _dealerProfitHighlight(id, offer),
             if (_selectedOffer == null) ...[
@@ -2101,23 +1684,25 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                 alignment: Alignment.centerRight,
                 child: OutlinedButton.icon(
                   key: ValueKey('use-estimate-$id'),
-                  onPressed:
-                      (_dealerActionRequired && type != 'CARD') || _selecting
-                          ? null
-                          : () => type == 'CARD'
-                              ? _showCardDiscountSheet(offer)
-                              : _chooseAndSelectOffer(offer),
-                  icon: _selecting && selected
+                  onPressed: (_dealerActionRequired && type != 'CARD') ||
+                          _selecting ||
+                          _recalculatingCardAmount
+                      ? null
+                      : () => type == 'CARD'
+                          ? _continueCardPayment(offer)
+                          : _chooseAndSelectOffer(offer),
+                  icon: (_selecting || _recalculatingCardAmount) && selected
                       ? const SizedBox.square(
                           dimension: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.check_circle_outline, size: 18),
-                  label: Text(_selecting && selected
-                      ? 'Selecting…'
-                      : type == 'CARD'
-                          ? 'Continue'
-                          : 'Select Plan'),
+                  label:
+                      Text((_selecting || _recalculatingCardAmount) && selected
+                          ? 'Selecting…'
+                          : type == 'CARD'
+                              ? 'Continue'
+                              : 'Select Plan'),
                 ),
               ),
             ],
