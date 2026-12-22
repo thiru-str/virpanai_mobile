@@ -242,59 +242,81 @@ class BasketCategoryGrid1 extends StatelessWidget {
   final Content content;
   const BasketCategoryGrid1({super.key, required this.content});
 
+  Widget _tile(BuildContext context, BasketColors colors, List<LayoutDatum> items, int i, double w, bool few) {
+    return SizedBox(
+      width: w,
+      child: GestureDetector(
+        onTap: () => basketOpen(context, content, items[i]),
+        child: Column(children: [
+          Container(
+            width: w,
+            height: w,
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(
+              color: basketParseColor(items[i].rawString('background_color')) ?? kBasketTints[i % kBasketTints.length],
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: ColoredBox(
+                color: Colors.white,
+                child: Padding(padding: const EdgeInsets.all(5), child: BasketImage(url: items[i].image)),
+              ),
+            ),
+          ),
+          SizedBox(height: few ? 8 : 6),
+          Text(items[i].title ?? '',
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: FontUtils.primaryFontStyle(
+                      fontSize: few ? 12.5 : 11.5, fontWeight: FontWeight.w700, color: colors.text.withValues(alpha: 0.9))
+                  .copyWith(height: 1.2)),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = (content.layoutData ?? []).take(30).toList();
     if (items.isEmpty) return const SizedBox.shrink();
     final colors = BasketColors.of(content);
+    // Six tiles or fewer (a speciality store's ranges, not a supermarket's
+    // aisles): bigger tiles in one swipe row, so no tile sits alone on a
+    // second line. Same rule as the web.
+    final few = items.length <= 6;
     return BasketSection(
       bg: colors.bg,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         BasketSectionHead(content: content, colors: colors),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: LayoutBuilder(builder: (context, box) {
-            const cols = 4;
-            const gap = 10.0;
-            final w = (box.maxWidth - gap * (cols - 1)) / cols;
-            return Wrap(spacing: gap, runSpacing: 14, children: [
-              for (var i = 0; i < items.length; i++)
-                SizedBox(
-                  width: w,
-                  child: GestureDetector(
-                    onTap: () => basketOpen(context, content, items[i]),
-                    child: Column(children: [
-                      Container(
-                        width: w,
-                        height: w,
-                        padding: const EdgeInsets.all(5),
-                        decoration: BoxDecoration(
-                          color: basketParseColor(items[i].rawString('background_color')) ??
-                              kBasketTints[i % kBasketTints.length],
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: ColoredBox(
-                            color: Colors.white,
-                            child: Padding(padding: const EdgeInsets.all(5), child: BasketImage(url: items[i].image)),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(items[i].title ?? '',
-                          maxLines: 2,
-                          textAlign: TextAlign.center,
-                          overflow: TextOverflow.ellipsis,
-                          style: FontUtils.primaryFontStyle(
-                                  fontSize: 11.5, fontWeight: FontWeight.w700, color: colors.text.withValues(alpha: 0.9))
-                              .copyWith(height: 1.2)),
-                    ]),
-                  ),
-                ),
-            ]);
-          }),
-        ),
+        if (few)
+          LayoutBuilder(builder: (context, box) {
+            const gap = 12.0;
+            final w = (box.maxWidth - 32 - gap * 2) / 3.3;
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0) const SizedBox(width: gap),
+                  _tile(context, colors, items, i, w, true),
+                ],
+              ]),
+            );
+          })
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: LayoutBuilder(builder: (context, box) {
+              const cols = 4;
+              const gap = 10.0;
+              final w = (box.maxWidth - gap * (cols - 1)) / cols;
+              return Wrap(spacing: gap, runSpacing: 14, children: [
+                for (var i = 0; i < items.length; i++) _tile(context, colors, items, i, w, false),
+              ]);
+            }),
+          ),
       ]),
     );
   }
