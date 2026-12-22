@@ -14,6 +14,7 @@ import 'package:waioz/utility/app_strings.dart';
 import 'package:waioz/utility/currency_util.dart';
 import 'package:waioz/utility/font_utils.dart';
 import 'package:waioz/utility/page_route_utils.dart';
+import 'package:waioz/utility/order_cancellation.dart';
 import 'package:waioz/utility/app_utils.dart';
 import 'package:waioz/utility/ui_typography.dart';
 
@@ -378,7 +379,10 @@ class _OrderDetailItemPageState extends State<OrderDetailItemPage> {
                       _buildShippingDetailsCard(), // Shipping details card
                       const SizedBox(height: 20),
                       Visibility(
-                        visible: (order?.paymentStatus ?? '') == 'pending',
+                        visible: canCustomerCancelOrder(
+                          allowCancel: order?.allowCancel,
+                          paymentStatus: order?.paymentStatus,
+                        ),
                         child: OutlinedButton.icon(
                           onPressed: () {
                             _showCancellation(context, order?.id ?? '');

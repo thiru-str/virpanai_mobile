@@ -43,6 +43,7 @@ import 'package:waioz/utility/app_error_reporter.dart';
 import 'package:waioz/utility/app_logger.dart';
 import 'package:waioz/utility/checkout_completion.dart';
 import 'package:waioz/utility/page_route_utils.dart';
+import 'package:waioz/utility/order_placed_channel.dart';
 import '../model/cancel_order_response.dart';
 import '../model/custom_page_response.dart';
 import '../model/email_register_response.dart';
@@ -97,6 +98,19 @@ class ApiService {
         receiveTimeout: const Duration(seconds: 30),
       ),
     );
+    final orderChannelHeaders = currentOrderPlacedChannelHeaders();
+    if (orderChannelHeaders.isNotEmpty) {
+      _dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            if (isOrderPlacementPath(options.path)) {
+              options.headers.addAll(orderChannelHeaders);
+            }
+            handler.next(options);
+          },
+        ),
+      );
+    }
   }
 
   // Pull a human-readable error message from response.data without assuming
@@ -700,6 +714,27 @@ class ApiService {
       },
       (json) => HomePageResponse.fromJson(json),
       context,
+    );
+  }
+
+  Future<Map<String, String>> getPaymentProviderDisplayNames(
+      String regionId) async {
+    return _makeGetRequest<Map<String, String>>(
+      'store/regions',
+      '$regionId/payment-provider-display-names',
+      null,
+      (json) {
+        final names = json['payment_provider_display_names'];
+        if (names is! Map) return <String, String>{};
+
+        return Map<String, String>.fromEntries(
+          names.entries.where((entry) => entry.value is String).map(
+                (entry) =>
+                    MapEntry(entry.key.toString(), entry.value as String),
+              ),
+        );
+      },
+      null,
     );
   }
 
