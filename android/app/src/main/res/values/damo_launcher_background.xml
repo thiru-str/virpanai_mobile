@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- white ground behind the Damo badge; the launch screen keeps ic_launcher_background -->
+    <color name="damo_launcher_background">#FFFFFF</color>
+</resources>
