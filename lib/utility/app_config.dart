@@ -6,8 +6,8 @@ class AppConfig {
   // iOS Simulator: http://localhost:9000/
   // Android Emulator: http://10.0.2.2:9000/
   // Physical device (same WiFi): http://<your-Mac-LAN-ip>:9000/
-  static const String baseUrl = 'http://localhost:9000/';
-  // static const String baseUrl = 'https://virpanai.dev.api.waioz.com/';
+  // static const String baseUrl = 'http://192.168.0.19:9000/';
+  static const String baseUrl = 'https://api.getvirpanai.cc/';
   // static const String baseUrl = 'https://virpanai.api.waioz.com/';
   // The store's website serves resized WebP at /_next/image for files on its
   // CDN. Empty = this build loads originals (still decoded at display size).
