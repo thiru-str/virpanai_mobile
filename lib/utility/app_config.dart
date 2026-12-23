@@ -2,12 +2,10 @@ import 'package:flutter/foundation.dart';
 
 class AppConfig {
   static const String appName = 'Damo Toys Crackers';
-  // The store's API, given at build time:
-  //   flutter run --dart-define=DAMO_API_URL=http://localhost:9995/   (local, with adb reverse)
-  //   flutter build apk --dart-define=DAMO_API_URL=https://<live api>/
-  // Once Damo has a live server, put its URL here as the default so a plain
-  // build talks to it.
-  static const String baseUrl = String.fromEnvironment('DAMO_API_URL', defaultValue: '');
+  // Damo's live API. A local run can still point elsewhere:
+  //   flutter run --dart-define=DAMO_API_URL=http://localhost:9995/   (with adb reverse)
+  static const String baseUrl =
+      String.fromEnvironment('DAMO_API_URL', defaultValue: 'https://api-damo.getvirpanai.in/');
   // The store's website serves resized WebP at /_next/image for files on its
   // CDN. Empty = this build loads originals (still decoded at display size).
   static const String imageOptimiserBase = '';
