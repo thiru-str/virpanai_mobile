@@ -43,6 +43,7 @@ class Data {
   String? orderStatus;
   String? paymentStatus;
   String? paymentMethod;
+  bool? allowCancel;
   Prices? prices;
   List<Item>? items;
   IngAddress? shippingAddress;
@@ -61,6 +62,7 @@ class Data {
     this.orderStatus,
     this.paymentStatus,
     this.paymentMethod,
+    this.allowCancel,
     this.prices,
     this.items,
     this.shippingAddress,
@@ -80,6 +82,7 @@ class Data {
     orderStatus: json["order_status"],
     paymentStatus: json["payment_status"],
     paymentMethod: json["payment_method"],
+    allowCancel: json["allow_cancel"] is bool ? json["allow_cancel"] : null,
     prices: json["prices"] == null ? null : Prices.fromJson(json["prices"]),
     items: json["items"] == null ? [] : List<Item>.from(json["items"]!.map((x) => Item.fromJson(x))),
     shippingAddress: json["shipping_address"] == null ? null : IngAddress.fromJson(json["shipping_address"]),
@@ -99,6 +102,7 @@ class Data {
     "order_status": orderStatus,
     "payment_status": paymentStatus,
     "payment_method": paymentMethod,
+    "allow_cancel": allowCancel,
     "prices": prices?.toJson(),
     "items": items == null ? [] : List<dynamic>.from(items!.map((x) => x.toJson())),
     "shipping_address": shippingAddress?.toJson(),

@@ -53,6 +53,7 @@ import 'package:waioz/model/check_out_shipping_address_model.dart' as CheckOut;
 import '../model/wallet_response.dart';
 import '../utility/app_config.dart';
 import '../utility/currency_util.dart';
+import '../utility/payment_provider_display_names.dart';
 import '../utility/shared_preferences_util.dart';
 import 'address_list_page.dart';
 import 'bottom_nav_page.dart';
@@ -143,8 +144,7 @@ class _CartPageState extends State<CartPage>
       });
     });
 
-    _cartStateSubscription =
-        eventBus.on<CartStateEvent>().listen(_onCartState);
+    _cartStateSubscription = eventBus.on<CartStateEvent>().listen(_onCartState);
     _loadDismissedCouponKey();
     _showCachedCart();
     initGlobal();
@@ -165,9 +165,26 @@ class _CartPageState extends State<CartPage>
     var global = await getGlobal();
 
     if (global?.paymentProvider != null) {
-      setState(() {
-        paymentProviders = global!.paymentProvider!;
-      });
+      var providers = global!.paymentProvider!;
+      final regionId = global.regionId;
+
+      if (regionId != null && regionId.isNotEmpty) {
+        try {
+          final displayNames =
+              await ApiService().getPaymentProviderDisplayNames(regionId);
+          providers = applyPaymentProviderDisplayNames(providers, displayNames);
+          global.paymentProvider = providers;
+          await SharedPreferencesUtil().saveMap('global', global.toJson());
+        } catch (error) {
+          debugPrint('Unable to refresh payment display names: $error');
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          paymentProviders = providers;
+        });
+      }
     }
     getCustomerInfo();
   }
@@ -433,8 +450,13 @@ class _CartPageState extends State<CartPage>
                                               : null,
                                           priceUpdating: pendingLineIds
                                               .contains(cartItem.id),
-                                          onRemoveAll: () =>
-                                              removeCart(cartItem.id!),
+                                          onRemoveAll: () async {
+                                            final confirmed =
+                                                await _confirmRemoveCartItem();
+                                            if (confirmed == true) {
+                                              removeCart(cartItem.id!);
+                                            }
+                                          },
                                           onIncrease: () => updateCart(
                                               cartItem.quantity! + 1,
                                               cartItem.id!),
@@ -547,8 +569,7 @@ class _CartPageState extends State<CartPage>
                                     // Totals are the last server values until
                                     // queued cart changes are confirmed.
                                     opacity: cartSyncing ? 0.6 : 1,
-                                    duration:
-                                        const Duration(milliseconds: 150),
+                                    duration: const Duration(milliseconds: 150),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -576,27 +597,28 @@ class _CartPageState extends State<CartPage>
                                         ),
                                         _priceRow(
                                             AppStrings.subTotal,
-                                            CurrencyUtil.appendCurrency(
-                                                (_numOrZero(cartResponse?.cart
+                                            CurrencyUtil.appendCurrency((_numOrZero(
+                                                        cartResponse?.cart
                                                             ?.itemSubtotal) -
-                                                        _numOrZero(cartResponse
-                                                            ?.cart?.items
-                                                            ?.where((item) => item
-                                                                .isVirtualItem)
-                                                            .fold<num>(
-                                                                0,
-                                                                (sum, item) =>
-                                                                    sum +
-                                                                    (item.total ??
-                                                                        0))))
-                                                    .toStringAsFixed(2))),
+                                                    _numOrZero(cartResponse
+                                                        ?.cart?.items
+                                                        ?.where((item) =>
+                                                            item.isVirtualItem)
+                                                        .fold<num>(
+                                                            0,
+                                                            (sum, item) =>
+                                                                sum +
+                                                                (item.total ??
+                                                                    0))))
+                                                .toStringAsFixed(2))),
                                         _priceRow(
                                             AppStrings.shipping,
                                             _numOrZero(cartResponse?.cart
                                                         ?.shippingSubtotal) >
                                                     0
                                                 ? CurrencyUtil.appendCurrency(
-                                                    _numOrZero(cartResponse?.cart
+                                                    _numOrZero(cartResponse
+                                                            ?.cart
                                                             ?.shippingSubtotal)
                                                         .toStringAsFixed(2))
                                                 : 'FREE'),
@@ -619,7 +641,8 @@ class _CartPageState extends State<CartPage>
                                                   _numOrZero(cartResponse
                                                           ?.cart?.taxTotal)
                                                       .toStringAsFixed(2))),
-                                        if ((cartResponse?.cart?.promotions ?? [])
+                                        if ((cartResponse?.cart?.promotions ??
+                                                    [])
                                                 .isNotEmpty &&
                                             _numOrZero(cartResponse
                                                     ?.cart?.discountSubtotal) >
@@ -635,7 +658,8 @@ class _CartPageState extends State<CartPage>
                                                     item.isLoyaltyDiscount) ??
                                             false))
                                           Builder(builder: (_) {
-                                            final li = cartResponse!.cart!.items!
+                                            final li = cartResponse!
+                                                .cart!.items!
                                                 .firstWhere((item) =>
                                                     item.isLoyaltyDiscount);
                                             final amt = (li.total ?? 0).abs();
@@ -653,15 +677,16 @@ class _CartPageState extends State<CartPage>
                                             '- ${CurrencyUtil.appendCurrency(_loyaltyDiscount.toStringAsFixed(2))}',
                                             valueColor: AppColors.primary,
                                           ),
-                                        if (splitActive && splitWalletAmount > 0)
+                                        if (splitActive &&
+                                            splitWalletAmount > 0)
                                           _priceRow(
                                             'Wallet',
                                             '- ${CurrencyUtil.appendCurrency(splitWalletAmount.toStringAsFixed(2))}',
                                             valueColor: AppColors.primary,
                                           ),
                                         const Padding(
-                                          padding:
-                                              EdgeInsets.symmetric(vertical: 10),
+                                          padding: EdgeInsets.symmetric(
+                                              vertical: 10),
                                           child: Divider(
                                               color: Color(0xFFE5E7EC),
                                               height: 1),
@@ -690,7 +715,8 @@ class _CartPageState extends State<CartPage>
                                                 textAlign: TextAlign.right,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: UiTypography.cardPrice(
-                                                        color: AppColors.primary)
+                                                        color:
+                                                            AppColors.primary)
                                                     .copyWith(fontSize: 20),
                                               ),
                                             ),
@@ -1003,8 +1029,14 @@ class _CartPageState extends State<CartPage>
     final lineId = item.id;
     if (lineId == null) return;
 
-    if (currentQty <= 1 || (!(item.inStock ?? false) && stockQty == 0)) {
+    if (currentQty <= 1) {
       removeCart(lineId);
+      return;
+    }
+
+    if (!(item.inStock ?? false) && stockQty == 0) {
+      final confirmed = await _confirmRemoveCartItem();
+      if (confirmed == true) removeCart(lineId);
       return;
     }
 
@@ -1015,6 +1047,68 @@ class _CartPageState extends State<CartPage>
     }
 
     updateCart(currentQty - 1, lineId);
+  }
+
+  Future<bool?> _confirmRemoveCartItem() {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        title: const Text(
+          'Remove item?',
+          style: TextStyle(
+            color: Colors.black,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: const Text(
+          'Are you sure you want to remove this item from your cart?',
+          style: TextStyle(color: Colors.black),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.black,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text('Cancel'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFE5484D),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text('Remove'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Future<bool?> _confirmReduceToStock(int stockQty) {
@@ -1144,8 +1238,7 @@ class _CartPageState extends State<CartPage>
       final session = response.paymentCollection?.paymentSessions
           ?.where((session) => session.providerId == paymentProviderId)
           .firstOrNull;
-      paytmData =
-          paymentProviderId == 'pp_paytm_paytm' ? session?.data : null;
+      paytmData = paymentProviderId == 'pp_paytm_paytm' ? session?.data : null;
     } on ApiException catch (error) {
       AppUtils.showToast(error.message);
     } catch (e) {
@@ -1639,7 +1732,8 @@ class _CartPageState extends State<CartPage>
 
   void _showOrderPlaced(String orderId) {
     CartStore.instance.clear();
-    PageRouteUtils.pushAndRemoveUntil(context, OrderPlacedPage(orderId: orderId));
+    PageRouteUtils.pushAndRemoveUntil(
+        context, OrderPlacedPage(orderId: orderId));
   }
 
   /// Stock that ran out, or a charged payment that was refunded, gets the
@@ -2189,8 +2283,7 @@ class _CartPageState extends State<CartPage>
 
   // The backend removed a coupon that stopped qualifying; say why.
   Widget _buildCouponRemovedNotice() {
-    final notice =
-        CouponRemoved.fromCartMetadata(cartResponse?.cart?.metadata);
+    final notice = CouponRemoved.fromCartMetadata(cartResponse?.cart?.metadata);
     if (notice == null || notice.key == _dismissedCouponKey) {
       return const SizedBox.shrink();
     }

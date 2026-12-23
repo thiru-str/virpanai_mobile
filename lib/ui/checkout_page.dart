@@ -47,6 +47,7 @@ import '../utility/cart_store.dart';
 import 'order_failed_page.dart';
 import '../utility/currency_util.dart';
 import '../utility/page_route_utils.dart';
+import '../utility/payment_provider_display_names.dart';
 import '../utility/shared_preferences_util.dart';
 import 'package:waioz/model/check_out_shipping_address_model.dart' as CheckOut;
 
@@ -901,7 +902,27 @@ class _CheckOutPageState extends State<CheckOutPage> {
   Future<Global?> getGlobal() async {
     dynamic global = await SharedPreferencesUtil().getMap('global');
     if (global != null) {
-      return Global.fromJson(global);
+      final parsedGlobal = Global.fromJson(global);
+      final regionId = parsedGlobal.regionId;
+
+      if (regionId != null &&
+          regionId.isNotEmpty &&
+          parsedGlobal.paymentProvider != null) {
+        try {
+          final displayNames =
+              await ApiService().getPaymentProviderDisplayNames(regionId);
+          parsedGlobal.paymentProvider = applyPaymentProviderDisplayNames(
+            parsedGlobal.paymentProvider!,
+            displayNames,
+          );
+          await SharedPreferencesUtil()
+              .saveMap('global', parsedGlobal.toJson());
+        } catch (error) {
+          debugPrint('Unable to refresh payment display names: $error');
+        }
+      }
+
+      return parsedGlobal;
     }
     return null;
   }
