@@ -92,7 +92,7 @@ class MiniPosUnavailable extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           MiniPosEmpty(
               icon: Icons.storefront_outlined,
-              title: 'EMI POS unavailable',
+              title: 'EZY EMI unavailable',
               message: message),
           OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
         ]),

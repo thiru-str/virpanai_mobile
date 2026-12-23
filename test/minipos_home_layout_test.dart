@@ -38,15 +38,17 @@ void main() {
       home: Scaffold(
         bottomNavigationBar: const SizedBox(height: 72),
         body: MiniPosScaffold(
-          appBar: AppBar(title: const Text('MiniPOS')),
+          appBar: AppBar(title: const Text('EZY EMI')),
           body: MiniPosHomeContent(
             status: status,
             connected: connected,
             onVendor: onVendor ?? () {},
+            onDirectSales: connected ? onAction ?? () {} : null,
             onOrders: connected ? onAction ?? () {} : null,
             onReports: connected ? onAction ?? () {} : null,
             onInvoices: connected ? onAction ?? () {} : null,
             onSettings: connected ? onAction ?? () {} : null,
+            onScanner: connected ? onAction ?? () {} : null,
           ),
         ),
       ),
@@ -66,10 +68,12 @@ void main() {
           expect(find.text('Products'), findsNothing);
           expect(find.text('Vendor details'), findsNothing);
           for (final title in [
+            'Card Sale',
             'Orders',
             'Reports',
             'GST Invoices',
-            'Settings'
+            'Settings',
+            'Scanner'
           ]) {
             await tester.scrollUntilVisible(find.text(title), 120,
                 scrollable: find.byType(Scrollable).first);
@@ -118,13 +122,20 @@ void main() {
     var taps = 0;
     await showHome(tester, const Size(320, 568), 2, 'active',
         onAction: () => taps++);
-    for (final title in ['Orders', 'Reports', 'GST Invoices', 'Settings']) {
+    for (final title in [
+      'Card Sale',
+      'Orders',
+      'Reports',
+      'GST Invoices',
+      'Settings',
+      'Scanner'
+    ]) {
       await tester.scrollUntilVisible(find.text(title), 120);
       await tester.pumpAndSettle();
       await tester.tap(find.text(title));
       await tester.pumpAndSettle();
     }
-    expect(taps, 4);
+    expect(taps, 6);
     expect(tester.takeException(), isNull);
   });
 }

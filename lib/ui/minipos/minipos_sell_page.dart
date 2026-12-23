@@ -96,7 +96,7 @@ class _MiniPosSellPageState extends State<MiniPosSellPage>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('EMI POS',
+                  Text('EZY EMI',
                       style:
                           TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   Text('Products',

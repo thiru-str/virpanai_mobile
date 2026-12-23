@@ -148,7 +148,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('EMI POS subscription expired'), findsOneWidget);
+    expect(find.text('EZY EMI subscription expired'), findsOneWidget);
     expect(find.text('Orders'), findsNothing);
     expect(find.text('Subscription'), findsOneWidget);
     expect(find.text('₹100.00'), findsOneWidget);
@@ -190,7 +190,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(gatewayLaunches, 0);
-    expect(find.text('EMI POS subscription expired'), findsNothing);
+    expect(find.text('EZY EMI subscription expired'), findsNothing);
     expect(find.text('Quick Actions'), findsOneWidget);
   });
 
@@ -219,7 +219,7 @@ void main() {
 
     expect(find.text('Renew subscription'), findsOneWidget);
     expect(find.text('Quick Actions'), findsOneWidget);
-    expect(find.text('EMI POS subscription expired'), findsNothing);
+    expect(find.text('EZY EMI subscription expired'), findsNothing);
     expect(find.textContaining('Access ends in'), findsNothing);
 
     await tester.tap(find.text('Renew subscription'));
@@ -323,6 +323,6 @@ void main() {
 
     expect(scans, 1);
     expect(
-        find.text('Connect your vendor account to use EMI POS.'), findsNothing);
+        find.text('Connect your vendor account to use EZY EMI.'), findsNothing);
   });
 }

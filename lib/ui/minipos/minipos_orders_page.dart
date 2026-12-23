@@ -94,7 +94,7 @@ class _MiniPosOrdersPageState extends State<MiniPosOrdersPage> {
 
   @override
   Widget build(BuildContext context) => MiniPosScaffold(
-        appBar: AppBar(title: const Text('EMI POS orders')),
+        appBar: AppBar(title: const Text('EZY EMI orders')),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
@@ -108,7 +108,7 @@ class _MiniPosOrdersPageState extends State<MiniPosOrdersPage> {
                                 SizedBox(height: 100),
                                 MiniPosEmpty(
                                     icon: Icons.receipt_long_outlined,
-                                    title: 'No EMI POS orders yet',
+                                    title: 'No EZY EMI orders yet',
                                     message:
                                         'Paid customer sales will appear here.'),
                               ])

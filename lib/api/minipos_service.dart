@@ -97,10 +97,10 @@ class MiniPosService {
     final data = error.response?.data;
     final rawMessage = data is Map && data['message'] is String
         ? data['message'] as String
-        : 'EMI POS request failed. Please try again.';
+        : 'EZY EMI request failed. Please try again.';
     final message = rawMessage.replaceAll(
-      RegExp(r'\bmini\s?pos\b', caseSensitive: false),
-      'EMI POS',
+      RegExp(r'\b(?:mini|emi)\s?pos\b', caseSensitive: false),
+      'EZY EMI',
     );
     throw MiniPosException(message, error.response?.statusCode);
   }

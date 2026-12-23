@@ -26,7 +26,7 @@ void main() {
             child: child!,
           ),
           home: MiniPosScaffold(
-            appBar: AppBar(title: const Text('EMI POS reports')),
+            appBar: AppBar(title: const Text('EZY EMI reports')),
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: const [

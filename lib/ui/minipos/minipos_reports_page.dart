@@ -108,7 +108,7 @@ class _MiniPosReportsPageState extends State<MiniPosReportsPage> {
 
   @override
   Widget build(BuildContext context) => MiniPosScaffold(
-        appBar: AppBar(title: const Text('EMI POS reports')),
+        appBar: AppBar(title: const Text('EZY EMI reports')),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
@@ -140,7 +140,7 @@ class _MiniPosReportsPageState extends State<MiniPosReportsPage> {
                             icon: Icons.bar_chart_outlined,
                             title: 'No sales found',
                             message:
-                                'No paid EMI POS orders were found for this date range.',
+                                'No paid EZY EMI orders were found for this date range.',
                           )
                         else ...[
                           for (final row in _rows) _ReportOrderCard(row: row),

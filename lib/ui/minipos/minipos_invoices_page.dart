@@ -113,7 +113,7 @@ class _MiniPosInvoicesPageState extends State<MiniPosInvoicesPage> {
             icon: Icons.receipt_long_outlined,
             title: 'GST invoices are being configured',
             message:
-                'Ask the administrator to complete the GST invoice details in EMI POS settings.',
+                'Ask the administrator to complete the GST invoice details in EZY EMI settings.',
           ),
         ],
       );
@@ -127,7 +127,7 @@ class _MiniPosInvoicesPageState extends State<MiniPosInvoicesPage> {
             icon: Icons.receipt_long_outlined,
             title: 'No GST invoices yet',
             message:
-                'A platform-fee GST invoice appears here after a successful EMI POS payment.',
+                'A platform-fee GST invoice appears here after a successful EZY EMI payment.',
           ),
         ],
       );

@@ -11,6 +11,7 @@ import 'package:flutter_cashfree_pg_sdk/utils/cfenums.dart';
 import 'package:flutter_cashfree_pg_sdk/utils/cfexceptions.dart';
 import 'package:waioz/api/minipos_service.dart';
 import 'package:waioz/ui/minipos/minipos_cart_page.dart';
+import 'package:waioz/ui/minipos/minipos_direct_sales_page.dart';
 import 'package:waioz/ui/minipos/minipos_orders_page.dart';
 import 'package:waioz/ui/minipos/minipos_reports_page.dart';
 import 'package:waioz/ui/minipos/minipos_invoices_page.dart';
@@ -158,7 +159,7 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
       final status = await _status(forceRefresh);
       if (status['enabled'] != true) {
         MiniPosTempCart.instance.clear();
-        throw const MiniPosException('EMI POS is not enabled');
+        throw const MiniPosException('EZY EMI is not enabled');
       }
       if (!mounted) return;
       setState(() => _applyStatus(status));
@@ -181,7 +182,7 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
       if (!mounted) return false;
       setState(() => _applyStatus(status));
       if (_subscription.blocked) {
-        miniPosMessage(context, 'Renew your subscription to use EMI POS.');
+        miniPosMessage(context, 'Renew your subscription to use EZY EMI.');
         return false;
       }
       // `_checkingConnection` is intentionally true at this point. Checking
@@ -189,7 +190,7 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
       // time. Validate the refreshed account/access state without transient UI
       // busy flags.
       if (!_hasSalesAccess) {
-        miniPosMessage(context, 'Connect your vendor account to use EMI POS.');
+        miniPosMessage(context, 'Connect your vendor account to use EZY EMI.');
         return false;
       }
       return true;
@@ -206,6 +207,20 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
 
   Future<void> _openSales(Widget page) async {
     if (await _canProceed() && mounted) await _open(page);
+  }
+
+  Future<void> _openDirectSales() async {
+    if (!await _canProceed() || !mounted) return;
+    final draft = await showMiniPosDirectSaleAmountSheet(
+      context,
+      requestPost: widget.requestPost,
+    );
+    if (draft == null || !mounted) return;
+    await _open(MiniPosDirectSalesPage(
+      initialDraft: draft,
+      requestPost: widget.requestPost,
+      requestGet: widget.requestGet,
+    ));
   }
 
   Future<void> _scan() async {
@@ -390,7 +405,7 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
                 tooltip: 'Back',
                 icon: const Icon(Icons.arrow_back),
                 onPressed: _back),
-            title: const Text('EMI POS',
+            title: const Text('EZY EMI',
                 style: TextStyle(
                     color: Colors.white,
                     fontSize: 17,
@@ -405,7 +420,7 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
                     isLabelVisible: _cartCount > 0,
                     label: Text('$_cartCount'),
                     child: IconButton(
-                        tooltip: 'EMI POS cart',
+                        tooltip: 'EZY EMI cart',
                         onPressed: _salesEnabled
                             ? () => _openSales(const MiniPosCartPage())
                             : null,
@@ -444,6 +459,8 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
                           onOrders: _salesEnabled
                               ? () => _open(const MiniPosOrdersPage())
                               : null,
+                          onDirectSales:
+                              _salesEnabled ? _openDirectSales : null,
                           onReports: _salesEnabled
                               ? () => _open(const MiniPosReportsPage())
                               : null,
@@ -453,6 +470,7 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
                           onSettings: _salesEnabled
                               ? () => _open(const MiniPosSettingsPage())
                               : null,
+                          onScanner: _salesEnabled && !_scanning ? _scan : null,
                         ),
                       ),
       );
@@ -468,7 +486,12 @@ class MiniPosHomeContent extends StatelessWidget {
   final bool subscriptionPaying;
   final VoidCallback? onRenewSubscription;
   final VoidCallback onVendor;
-  final VoidCallback? onOrders, onReports, onInvoices, onSettings;
+  final VoidCallback? onDirectSales,
+      onOrders,
+      onReports,
+      onInvoices,
+      onSettings,
+      onScanner;
   const MiniPosHomeContent({
     super.key,
     required this.status,
@@ -479,10 +502,12 @@ class MiniPosHomeContent extends StatelessWidget {
     this.subscriptionPaying = false,
     this.onRenewSubscription,
     required this.onVendor,
+    this.onDirectSales,
     this.onOrders,
     this.onReports,
     this.onInvoices,
     this.onSettings,
+    this.onScanner,
   });
 
   @override
@@ -532,6 +557,14 @@ class MiniPosHomeContent extends StatelessWidget {
                     ?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
             _ActionRow(tiles: [
+              _ActionTile(
+                  icon: Icons.point_of_sale_outlined,
+                  title: 'Card Sale',
+                  onTap: onDirectSales),
+              _ActionTile(
+                  icon: Icons.qr_code_scanner,
+                  title: 'Scanner',
+                  onTap: onScanner),
               _ActionTile(
                   icon: Icons.assignment_outlined,
                   title: 'Orders',
@@ -611,7 +644,7 @@ class _VendorConnectionTip extends StatelessWidget {
                 Text(
                   verifying
                       ? 'Your vendor details are being verified. Orders and sales will unlock once connected.'
-                      : 'Add your vendor details to unlock orders and sales in EMI POS.',
+                      : 'Add your vendor details to unlock orders and sales in EZY EMI.',
                   style: const TextStyle(
                       color: Color(0xFF454545), fontSize: 13, height: 1.45),
                 ),

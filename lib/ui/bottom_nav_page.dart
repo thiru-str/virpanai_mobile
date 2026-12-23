@@ -284,7 +284,7 @@ class _BottomNavPageState extends State<BottomNavPage>
                             const BottomNavigationBarItem(
                               icon: _MiniPosNavIcon(),
                               activeIcon: _MiniPosNavIcon(),
-                              label: 'EMI POS',
+                              label: 'EZY EMI',
                             ),
                           BottomNavigationBarItem(
                             icon: Stack(

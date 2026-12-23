@@ -234,13 +234,13 @@ class MiniPosSubscriptionPaywall extends StatelessWidget {
                       color: Colors.white, size: 28),
                 ),
                 const SizedBox(height: 16),
-                Text('EMI POS subscription expired',
+                Text('EZY EMI subscription expired',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700, color: AppColors.primary)),
                 const SizedBox(height: 8),
                 const Text(
-                  'Renew your subscription to continue using EMI POS.',
+                  'Renew your subscription to continue using EZY EMI.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Color(0xFF555555), height: 1.4),
                 ),
