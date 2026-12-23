@@ -11,7 +11,7 @@ class AppConfig {
   // static const String baseUrl = 'https://virpanai.dev.api.waioz.com/';
   // static const String baseUrl = 'https://virpanai.api.waioz.com/';
   // static const String baseUrl = 'https://api.getvirpanai.cc/';
-  // static const String baseUrl = 'http://192.168.0.19:9000/';
+  // static const String baseUrl = 'http://192.168.0.34:9000/';
   // The store's website serves resized WebP at /_next/image for files on its
   // CDN. Empty = this build loads originals (still decoded at display size).
   // Off on the live branch until the production site's optimiser is checked.

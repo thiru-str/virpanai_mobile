@@ -4,6 +4,7 @@ import 'package:waioz/model/wishlist_reponse.dart';
 import 'package:waioz/ui/bottom_nav_page.dart';
 import 'package:waioz/ui/order_detail_item_page.dart';
 import 'package:waioz/utility/app_colors.dart';
+import 'package:waioz/utility/app_config.dart';
 import 'package:waioz/utility/app_strings.dart';
 import 'package:waioz/utility/font_utils.dart';
 import 'package:waioz/utility/ui_typography.dart';
@@ -117,31 +118,20 @@ class _OrderPlacedPageState extends State<OrderPlacedPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const SizedBox(height: 16),
-                      // Celebratory success check
+                      // Store branding. Fall back to the success mark only if
+                      // this merchant build has no usable logo asset.
                       Center(
-                        child: Container(
-                          height: 104,
-                          width: 104,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE7F7F0),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Center(
-                            child: Container(
-                              height: 72,
-                              width: 72,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF1FA971),
-                                shape: BoxShape.circle,
+                        child: AppConfig.placeholderLogo.isEmpty
+                            ? const _OrderSuccessMark()
+                            : Image.asset(
+                                AppConfig.placeholderLogo,
+                                height: 104,
+                                width: 104,
+                                fit: BoxFit.contain,
+                                semanticLabel: 'Store logo',
+                                errorBuilder: (_, __, ___) =>
+                                    const _OrderSuccessMark(),
                               ),
-                              child: const Icon(
-                                Icons.check_rounded,
-                                color: Colors.white,
-                                size: 42,
-                              ),
-                            ),
-                          ),
-                        ),
                       ),
                       const SizedBox(height: 24),
 
@@ -330,6 +320,36 @@ class _OrderPlacedPageState extends State<OrderPlacedPage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OrderSuccessMark extends StatelessWidget {
+  const _OrderSuccessMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 104,
+      width: 104,
+      decoration: const BoxDecoration(
+        color: Color(0xFFE7F7F0),
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: Container(
+        height: 72,
+        width: 72,
+        decoration: const BoxDecoration(
+          color: Color(0xFF1FA971),
+          shape: BoxShape.circle,
+        ),
+        child: const Icon(
+          Icons.check_rounded,
+          color: Colors.white,
+          size: 42,
         ),
       ),
     );
