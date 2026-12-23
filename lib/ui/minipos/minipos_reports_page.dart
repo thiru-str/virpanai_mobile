@@ -276,6 +276,8 @@ class MiniPosReportSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final directPayment = _number('direct_payment_paise');
+    final gatewayPaid = _number('gateway_paid_paise');
     final items = [
       (
         'Orders / units',
@@ -287,6 +289,18 @@ class MiniPosReportSummary extends StatelessWidget {
         miniPosMoney(_number('customer_paid_paise')),
         Icons.payments_outlined
       ),
+      if (directPayment > 0)
+        (
+          'Received directly',
+          miniPosMoney(directPayment),
+          Icons.storefront_outlined
+        ),
+      if (directPayment > 0)
+        (
+          'Gateway payments',
+          miniPosMoney(gatewayPaid),
+          Icons.credit_card_outlined
+        ),
       (
         'Final payout',
         miniPosMoney(_number('shopkeeper_payout_paise')),
@@ -376,6 +390,7 @@ class _ReportOrderCard extends StatelessWidget {
     final phone = '${row['end_customer_phone'] ?? ''}'.trim();
     final models = '${row['models'] ?? ''}'.trim();
     final cashback = (row['cashback_paise'] as num?)?.toInt() ?? 0;
+    final directPayment = (row['direct_payment_paise'] as num?)?.toInt() ?? 0;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 7),
       padding: const EdgeInsets.all(15),
@@ -432,6 +447,15 @@ class _ReportOrderCard extends StatelessWidget {
         _AmountRow(
             label: 'Customer paid',
             value: miniPosMoney(row['customer_paid_paise'])),
+        if (directPayment > 0) ...[
+          const SizedBox(height: 7),
+          _AmountRow(
+              label: 'Received directly', value: miniPosMoney(directPayment)),
+          const SizedBox(height: 7),
+          _AmountRow(
+              label: 'Gateway paid',
+              value: miniPosMoney(row['gateway_paid_paise'])),
+        ],
         const SizedBox(height: 7),
         _AmountRow(
             label: 'Final payout',

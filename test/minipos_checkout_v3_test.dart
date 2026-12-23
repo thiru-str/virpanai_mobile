@@ -86,6 +86,41 @@ Map<String, dynamic> _quoteWithDealerDiscount(int discountPaise) {
   return quote;
 }
 
+Map<String, dynamic> _quoteWithPartialPayment({
+  required int dealerDiscountPaise,
+  required int directPaymentPaise,
+}) {
+  const mopPaise = 3500000;
+  final sellingPricePaise = mopPaise - dealerDiscountPaise;
+  final gatewayAmountPaise = sellingPricePaise - directPaymentPaise;
+  final quote = _quote();
+  (quote['product'] as Map)['mop_paise'] = mopPaise;
+  quote['allow_partial_payments'] = true;
+  quote['direct_payment_paise'] = directPaymentPaise;
+  quote['maximum_direct_payment_paise'] = sellingPricePaise - 100;
+  quote['dealer_cashback_paise'] = dealerDiscountPaise;
+  quote['maximum_dealer_cashback_paise'] = 1000000;
+  for (final profile in (quote['profiles'] as Map).values) {
+    for (final offer in (profile as Map)['offers'] as List) {
+      final months = offer['tenure_months'] as int?;
+      offer['card_amount_before_dealer_cashback_paise'] = mopPaise;
+      offer['dealer_cashback_paise'] = dealerDiscountPaise;
+      offer['selling_price_paise'] = sellingPricePaise;
+      offer['direct_payment_paise'] = directPaymentPaise;
+      offer['gateway_amount_paise'] = gatewayAmountPaise;
+      offer['card_amount_paise'] = gatewayAmountPaise;
+      offer['gateway_vendor_payout_paise'] = 2900000 - directPaymentPaise;
+      offer['final_dealer_payout_paise'] = 2900000 - directPaymentPaise;
+      offer['total_dealer_receipt_paise'] = 2900000;
+      offer['dealer_profit_paise'] = 500000 - dealerDiscountPaise;
+      if (months != null) {
+        offer['monthly_emi_paise'] = (gatewayAmountPaise / months).round();
+      }
+    }
+  }
+  return quote;
+}
+
 Map<String, dynamic> _bankOffer(
   String bankId,
   String bankName,
@@ -412,40 +447,25 @@ void main() {
     );
     expect(find.text('Base shopkeeper payout'), findsNothing);
     expect(find.text('Additional payout'), findsNothing);
-    expect(find.text('Purchase cost'), findsOneWidget);
+    expect(find.text('Customer pays'), findsOneWidget);
+    expect(find.text('Monthly payment'), findsOneWidget);
+    expect(find.text('Purchase cost'), findsNothing);
     expect(find.text('Final payout'), findsOneWidget);
-    expect(find.text('Your profit'), findsOneWidget);
+    expect(find.text('Your profit'), findsNothing);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('charge-breakdown-drawer')),
         matching: find.text('Cashback'),
       ),
-      findsOneWidget,
+      findsNothing,
     );
-    final purchaseCostValue =
-        find.byKey(const ValueKey('purchase-cost-value-corporate:18'));
-    expect(purchaseCostValue, findsOneWidget);
-    expect(tester.widget<Text>(purchaseCostValue).data, '••••');
     expect(find.text('₹37,949.00'), findsNothing);
     expect(find.text('₹39,922.00'), findsOneWidget);
-    expect(find.text('••••'), findsNWidgets(2));
     expect(find.text('₹1,973.00 (5.25%)'), findsNothing);
     expect(
-      find.byKey(
-          const ValueKey('dealer-profit-highlight-breakdown-corporate:18')),
-      findsOneWidget,
-    );
-    final breakdownProfitEye = find.byKey(
-        const ValueKey('dealer-profit-visibility-breakdown-corporate:18'));
-    expect(breakdownProfitEye, findsOneWidget);
-    await tester.ensureVisible(breakdownProfitEye);
-    await tester.pumpAndSettle();
-    await tester.tap(breakdownProfitEye);
-    await tester.pumpAndSettle();
-    await _verifyProfitPin(tester);
-    expect(tester.widget<Text>(purchaseCostValue).data, '₹37,949.00');
-    expect(find.text('₹1,973.00 (5.25%)'), findsOneWidget);
-    expect(find.text('••••'), findsNothing);
+        find.byKey(
+            const ValueKey('dealer-profit-highlight-breakdown-corporate:18')),
+        findsNothing);
     expect(find.text('₹39,775.00'), findsNothing);
     expect(find.text('₹147.00'), findsNothing);
     expect(find.text('Convenience fee'), findsOneWidget);
@@ -576,6 +596,15 @@ void main() {
                 'confirmations_completed': completed,
               };
             }
+            if (path == 'minipos/emi/quotes/select') {
+              expect(body['offer_id'], 'corporate:3');
+              return {
+                'quote_token': 'selected-token',
+                'frozen': true,
+                'selected_offer': _offer('corporate', 'NO_COST', 3),
+                'dealer_action_required': false,
+              };
+            }
             fail('Unexpected POST $path');
           },
         ),
@@ -588,36 +617,16 @@ void main() {
       await tester.tap(_paymentModeLabel('No Cost EMI\n(With Cash Back)'));
       await tester.pumpAndSettle();
 
-      for (var round = 0; round < required; round++) {
-        await _reveal(tester, find.byKey(const ValueKey('inline-owner-pin')));
-        await tester.enterText(
-            find.byKey(const ValueKey('inline-owner-pin')), '1234');
-        await _reveal(
-            tester, find.byKey(const ValueKey('review-owner-decision')));
-        await tester.tap(find.byKey(const ValueKey('review-owner-decision')));
-        await tester.pumpAndSettle();
-        if (round == 1) {
-          expect(find.byKey(const ValueKey('loss-reason')), findsOneWidget);
-        }
-        await _reveal(
-            tester, find.byKey(const ValueKey('confirm-owner-decision')));
-        await tester.tap(find.byKey(const ValueKey('confirm-owner-decision')));
-        await tester.pumpAndSettle();
-      }
-
-      expect(confirmations, hasLength(required));
-      expect(confirmations.first['confirmation'], 'margin');
-      if (required == 2) {
-        expect(confirmations.last['confirmation'], 'loss');
-        expect(confirmations.last['reason_tag'], 'ageing_stock');
-      }
-      expect(find.byKey(const ValueKey('owner-approval')), findsNothing);
       await _expandBank(
           tester, 'Card EMI', const ValueKey('use-estimate-corporate:3'));
       await _revealUp(
           tester, find.byKey(const ValueKey('use-estimate-corporate:3')));
-      expect(find.byKey(const ValueKey('use-estimate-corporate:3')),
-          findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('use-estimate-corporate:3')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('owner-approval-dialog')), findsNothing);
+      expect(confirmations, isEmpty);
+      expect(find.byKey(const ValueKey('owner-approval-dialog')), findsNothing);
+      expect(find.text('Order information'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
@@ -692,15 +701,19 @@ void main() {
     expect(find.text('Enter the amount to collect from the customer.'),
         findsOneWidget);
     expect(find.text('Max amount to pay'), findsNothing);
-    expect(find.text('Amount to pay'), findsOneWidget);
-    expect(
-      tester
-          .widget<TextField>(find.byKey(const ValueKey('card-amount-input')))
-          .controller
-          ?.text,
-      '42999.00',
-    );
+    expect(find.text('Amount to pay'), findsNWidgets(2));
+    final amountInput = find.byKey(const ValueKey('reduced-mop-input'));
+    expect(tester.widget<TextField>(amountInput).controller?.text, '49999.00');
+    expect(find.byKey(const ValueKey('card-amount-input')), findsNothing);
     final cardPayment = find.byKey(const ValueKey('offer-corporate:card'));
+    expect(
+      find.descendant(of: cardPayment, matching: find.text('Amount to pay')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: cardPayment, matching: find.text('₹42,999.00')),
+      findsOneWidget,
+    );
     expect(
       find.descendant(of: cardPayment, matching: find.text('Cashback')),
       findsNothing,
@@ -716,25 +729,15 @@ void main() {
     expect(find.text('Select Plan'), findsNothing);
     expect(find.byKey(const ValueKey('plan-terms')), findsNothing);
     expect(find.byKey(const ValueKey('confirm-plan')), findsNothing);
-    await tester.enterText(
-        find.byKey(const ValueKey('card-amount-input')), '40000');
-    await tester.pump();
+    await tester.enterText(amountInput, '40000');
+    await tester.pump(const Duration(milliseconds: 750));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('use-estimate-corporate:card')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
-    final lossAcceptance = find.byKey(const ValueKey('card-loss-acceptance'));
-    expect(lossAcceptance, findsOneWidget);
-    expect(
-      find.ancestor(of: lossAcceptance, matching: find.byType(MiniPosTheme)),
-      findsOneWidget,
-    );
-    await tester.tap(lossAcceptance);
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('confirm-card-loss')));
     await tester.pumpAndSettle();
 
-    expect(dealerDiscountPaise, 299900);
+    expect(dealerDiscountPaise, 999900);
+    expect(find.byKey(const ValueKey('card-loss-acceptance')), findsNothing);
+    expect(find.byKey(const ValueKey('confirm-card-loss')), findsNothing);
     expect(find.byKey(const ValueKey('card-discount-sheet')), findsNothing);
     expect(find.text('Order info'), findsOneWidget);
     expect(launches, isEmpty);
@@ -750,7 +753,9 @@ void main() {
     await _reveal(
         tester, find.byKey(const ValueKey('use-estimate-corporate:card')));
     await tester.enterText(
-        find.byKey(const ValueKey('card-amount-input')), '42999');
+        find.byKey(const ValueKey('reduced-mop-input')), '49999');
+    await tester.pump(const Duration(milliseconds: 750));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('use-estimate-corporate:card')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('card-discount-sheet')), findsNothing);
@@ -1223,5 +1228,201 @@ void main() {
     expect(_paymentModeLabel('No Cost EMI\n(With Cash Back)'), findsOneWidget);
     expect(_paymentModeLabel('Card'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reduces MOP only when the server enables it', (tester) async {
+    final requestedReductions = <int>[];
+    await tester.pumpWidget(MaterialApp(
+      home: MiniPosCheckoutPage(
+        total: 1,
+        items: const [
+          {'imei': _imei, 'unit_price': 1},
+        ],
+        checkoutToken: 'checkout_token_123456789012345',
+        requestPost: (path, body) async {
+          expect(path, 'minipos/emi/quotes/start');
+          expect(body['payment_type'], 'emi');
+          final reduction = body['dealer_cashback_paise'] as int? ?? 0;
+          if (body.containsKey('dealer_cashback_paise')) {
+            requestedReductions.add(reduction);
+          }
+          final quote = _quoteWithDealerDiscount(reduction);
+          quote['allow_mop_reduction'] = true;
+          quote['automatic_cashback_enabled'] = true;
+          return quote;
+        },
+      ),
+    ));
+
+    await tester.pumpAndSettle();
+    await _loadPaymentOptions(tester);
+    final input = find.byKey(const ValueKey('reduced-mop-input'));
+    await _revealUp(tester, input);
+    expect(input, findsOneWidget);
+    await tester.enterText(input, '48000');
+    expect(find.byKey(const ValueKey('recalculate-payment-options')),
+        findsNothing);
+    await tester.pump(const Duration(milliseconds: 750));
+    await tester.pumpAndSettle();
+    expect(requestedReductions, [199900]);
+
+    await _expandBank(tester, 'Card EMI', const ValueKey('offer-corporate:3'));
+    expect(find.text('Dealer cashback'), findsNothing);
+    await _reveal(tester, find.byKey(const ValueKey('offer-info-corporate:3')));
+    await tester.tap(find.byKey(const ValueKey('offer-info-corporate:3')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('charge-breakdown-drawer')),
+        matching: find.text('Dealer cashback'),
+      ),
+      findsNothing,
+    );
+    await tester.tap(find.descendant(
+      of: find.byKey(const ValueKey('charge-breakdown-drawer')),
+      matching: find.byTooltip('Close'),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('charge-breakdown-drawer')), findsNothing);
+
+    await _revealUp(tester, _paymentModeLabel('Card'));
+    await tester.tap(_paymentModeLabel('Card'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reduced-mop-input')), findsOneWidget);
+    expect(find.byKey(const ValueKey('card-amount-input')), findsNothing);
+  });
+
+  testWidgets('uses one payable amount and never creates a direct receipt',
+      (tester) async {
+    final starts = <Map<String, dynamic>>[];
+    final selections = <Map<String, dynamic>>[];
+    var latestQuote = _quoteWithDealerDiscount(0)
+      ..['allow_mop_reduction'] = true
+      ..['allow_partial_payments'] = true;
+    await tester.pumpWidget(MaterialApp(
+      home: MiniPosCheckoutPage(
+        total: 1,
+        items: const [
+          {'imei': _imei, 'unit_price': 1},
+        ],
+        checkoutToken: 'checkout_token_123456789012345',
+        requestPost: (path, body) async {
+          if (path == 'minipos/emi/quotes/start') {
+            starts.add(Map<String, dynamic>.from(body));
+            final dealerDiscount = body['dealer_cashback_paise'] as int? ?? 0;
+            latestQuote = _quoteWithDealerDiscount(dealerDiscount)
+              ..['allow_mop_reduction'] = true
+              ..['allow_partial_payments'] = true
+              ..['direct_payment_paise'] = 0;
+            return latestQuote;
+          }
+          if (path == 'minipos/emi/quotes/select') {
+            selections.add(Map<String, dynamic>.from(body));
+            return {
+              'quote_token': 'partial-selected',
+              'frozen': true,
+              'selected_offer': ((latestQuote['profiles'] as Map)['corporate']
+                  as Map)['offers'][0],
+              'dealer_action_required': false,
+              'direct_payment_paise': 0,
+              'allow_partial_payments': true,
+            };
+          }
+          fail('Unexpected POST $path');
+        },
+      ),
+    ));
+
+    await tester.pumpAndSettle();
+    await _loadPaymentOptions(tester);
+    final amountInput = find.byKey(const ValueKey('reduced-mop-input'));
+    await _revealUp(tester, amountInput);
+    expect(find.byKey(const ValueKey('direct-payment-input')), findsNothing);
+    expect(find.byKey(const ValueKey('card-amount-input')), findsNothing);
+    final requestsBeforeTyping = starts.length;
+    await tester.enterText(amountInput, '48000');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('recalculate-payment-options')),
+        findsNothing);
+    expect(find.byKey(const ValueKey('automatic-recalculation-progress')),
+        findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(starts, hasLength(requestsBeforeTyping));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(starts, hasLength(requestsBeforeTyping + 1));
+    expect(starts.last['direct_payment_paise'], 0);
+    expect(starts.last['dealer_cashback_paise'], 199900);
+    await _expandBank(
+        tester, 'Card EMI', const ValueKey('offer-info-corporate:3'));
+    expect(find.byKey(const ValueKey('partial-payment-plan-summary')),
+        findsNothing);
+    await _reveal(tester, find.byKey(const ValueKey('offer-info-corporate:3')));
+    await tester.tap(find.byKey(const ValueKey('offer-info-corporate:3')));
+    await tester.pumpAndSettle();
+    expect(find.text('Customer pays'), findsOneWidget);
+    expect(find.text('Monthly payment'), findsOneWidget);
+    expect(find.text('Convenience fee'), findsOneWidget);
+    expect(find.text('Platform fee (GST inclusive)'), findsOneWidget);
+    expect(find.text('Final payout'), findsOneWidget);
+    expect(find.text('Amount received directly'), findsNothing);
+    expect(find.text('Purchase cost'), findsNothing);
+    expect(find.text('Your profit'), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    await _revealUp(tester, _paymentModeLabel('Card'));
+    await tester.tap(_paymentModeLabel('Card'));
+    await tester.pumpAndSettle();
+    final cardAmountInput = find.byKey(const ValueKey('reduced-mop-input'));
+    await _reveal(tester, cardAmountInput);
+    expect(find.byKey(const ValueKey('card-amount-input')), findsNothing);
+    await tester.enterText(cardAmountInput, '49000');
+    await tester.pump(const Duration(milliseconds: 750));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('use-estimate-corporate:card')));
+    await tester.pumpAndSettle();
+
+    expect(selections, hasLength(1));
+    expect(selections.single.containsKey('direct_payment_confirmed'), isFalse);
+    expect(find.byKey(const ValueKey('confirm-direct-payment-dialog')),
+        findsNothing);
+    expect(find.text('Order info'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('hides automatic cashback wording when it is disabled',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: MiniPosCheckoutPage(
+        total: 1,
+        items: const [
+          {'imei': _imei, 'unit_price': 1},
+        ],
+        checkoutToken: 'checkout_token_123456789012345',
+        requestPost: (path, body) async {
+          final quote = _quote();
+          quote['allow_mop_reduction'] = false;
+          quote['automatic_cashback_enabled'] = false;
+          for (final profile in (quote['profiles'] as Map).values) {
+            for (final offer in (profile as Map)['offers'] as List) {
+              offer['cashback_paise'] = 0;
+              if (offer['plan_type'] == 'NO_COST') {
+                offer['plan_type'] = 'LOW_COST';
+              }
+            }
+          }
+          return quote;
+        },
+      ),
+    ));
+
+    await tester.pumpAndSettle();
+    await _loadPaymentOptions(tester);
+    expect(_paymentModeLabel('No Cost EMI'), findsOneWidget);
+    expect(_paymentModeLabel('No Cost EMI\n(With Cash Back)'), findsNothing);
+    expect(find.byKey(const ValueKey('reduced-mop-input')), findsNothing);
+    expect(find.text('Cashback'), findsNothing);
+    expect(find.textContaining('with cashback'), findsNothing);
   });
 }

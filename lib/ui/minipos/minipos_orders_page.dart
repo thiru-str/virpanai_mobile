@@ -167,6 +167,9 @@ class _MiniPosOrderCard extends StatelessWidget {
         : label == 'Payment pending'
             ? Colors.orange.shade700
             : Colors.red.shade700;
+    final directPayment = (order['direct_payment_paise'] as num?)?.toInt() ?? 0;
+    final gatewayAmount =
+        order['gateway_amount_paise'] ?? order['gateway_total_paise'];
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 7),
       decoration: BoxDecoration(
@@ -228,6 +231,14 @@ class _MiniPosOrderCard extends StatelessWidget {
                               style: const TextStyle(
                                   fontSize: 14, fontWeight: FontWeight.w700)),
                         ]),
+                        if (directPayment > 0) ...[
+                          const SizedBox(height: 7),
+                          Text(
+                            'Direct ${miniPosMoney(directPayment)} · Gateway ${miniPosMoney(gatewayAmount)}',
+                            style: const TextStyle(
+                                fontSize: 11, color: Colors.black54),
+                          ),
+                        ],
                         if (date != null) ...[
                           const SizedBox(height: 7),
                           Text(DateFormat('dd MMM yyyy, hh:mm a').format(date),

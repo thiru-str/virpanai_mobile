@@ -59,39 +59,44 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   final _invoiceNo = TextEditingController();
   final _remarks = TextEditingController();
   final _phone = TextEditingController();
-  final _ownerPin = TextEditingController();
   final _cardAmount = TextEditingController();
+  final _reducedMopAmount = TextEditingController();
+  final _directPaymentAmount = TextEditingController();
 
   MiniPosCardProfile _profile = MiniPosCardProfile.corporate;
   MiniPosPaymentMode _paymentMode = MiniPosPaymentMode.emi;
   MiniPosCheckoutStage _stage = MiniPosCheckoutStage.customerMobile;
   bool _loadingQuote = false;
   bool _selecting = false;
-  bool _reviewing = false;
-  bool _confirming = false;
   bool _startingPayment = false;
   bool _verifyingPayment = false;
   bool _cancellingPayment = false;
   bool _recalculatingCardAmount = false;
+  bool _recalculatingMop = false;
+  bool _recalculatingDirectPayment = false;
+  bool _recalculationScheduled = false;
+  bool _allowMopReduction = false;
+  bool _allowPartialPayments = false;
+  bool _automaticCashbackEnabled = true;
+  bool _directPaymentConfirmed = false;
   bool _showDealerMargins = false;
   String? _quoteToken;
   String? _selectedOfferId;
   Map<String, dynamic>? _product;
   Map<String, dynamic>? _selectedOffer;
-  Map<String, dynamic>? _dealerReview;
-  String? _reasonTag;
-  String? _cardAmountError;
+  String? _reducedMopError;
   List<Map<String, dynamic>> _offers = const [];
   bool _hostedEmiBindingAvailable = true;
-  bool _dealerActionRequired = false;
-  int _confirmationsRequired = 0;
-  int _confirmationsCompleted = 0;
   int _dealerCashbackPaise = 0;
   int? _maximumDealerCashbackPaise;
+  int _directPaymentPaise = 0;
+  int? _maximumDirectPaymentPaise;
   String? _appOrderId;
   String? _cashfreeOrderId;
   String? _paymentSessionId;
   String _paymentEnvironment = 'sandbox';
+  Timer? _paymentOptionsDebounce;
+  int _quoteRequestVersion = 0;
 
   String get _profileValue => _profile.name;
   String get _imei => '${widget.items.single['imei'] ?? ''}'.trim();
@@ -155,13 +160,15 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
 
   @override
   void dispose() {
+    _paymentOptionsDebounce?.cancel();
+    _quoteRequestVersion++;
     WidgetsBinding.instance.removeObserver(this);
     _invoiceNo.dispose();
     _remarks.dispose();
     _phone.dispose();
-    _ownerPin.clear();
-    _ownerPin.dispose();
     _cardAmount.dispose();
+    _reducedMopAmount.dispose();
+    _directPaymentAmount.dispose();
     super.dispose();
   }
 
@@ -172,12 +179,8 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       return;
     }
     if (state != AppLifecycleState.resumed) {
-      _ownerPin.clear();
-      if (mounted && (_dealerReview != null || _showDealerMargins)) {
-        setState(() {
-          _dealerReview = null;
-          _showDealerMargins = false;
-        });
+      if (mounted && _showDealerMargins) {
+        setState(() => _showDealerMargins = false);
       }
     }
   }
@@ -308,13 +311,16 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     setState(() => _showDealerMargins = true);
   }
 
-  Future<bool> _calculateOffers({int? dealerCashbackPaise}) async {
-    if (_loadingQuote) return false;
+  Future<bool> _calculateOffers({
+    int? dealerCashbackPaise,
+    int? directPaymentPaise,
+  }) async {
     if (widget.items.length != 1 || !RegExp(r'^\d{15}$').hasMatch(_imei)) {
       miniPosMessage(context,
           'Checkout supports one scanned device at a time. Keep one phone in the cart.');
       return false;
     }
+    final requestVersion = ++_quoteRequestVersion;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _loadingQuote = true);
     try {
@@ -323,9 +329,16 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         if (RegExp(r'^[6-9]\d{9}$').hasMatch(_phone.text.trim()))
           'customer_phone': _phone.text.trim(),
         'card_profile': _profileValue,
+        'payment_type':
+            _paymentMode == MiniPosPaymentMode.card ? 'card' : 'emi',
         if (dealerCashbackPaise != null)
           'dealer_cashback_paise': dealerCashbackPaise,
+        if (_allowPartialPayments ||
+            directPaymentPaise != null ||
+            _directPaymentPaise > 0)
+          'direct_payment_paise': directPaymentPaise ?? _directPaymentPaise,
       });
+      if (!mounted || requestVersion != _quoteRequestVersion) return false;
       _applyQuote(data, replaceOffers: true);
       if (_quoteToken?.isNotEmpty != true || _offers.isEmpty) {
         throw const MiniPosException(
@@ -333,11 +346,14 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       }
       return true;
     } catch (error) {
+      if (!mounted || requestVersion != _quoteRequestVersion) return false;
       _reportError(_message(
           error, 'Unable to calculate payment options. Please try again.'));
       return false;
     } finally {
-      if (mounted) setState(() => _loadingQuote = false);
+      if (mounted && requestVersion == _quoteRequestVersion) {
+        setState(() => _loadingQuote = false);
+      }
     }
   }
 
@@ -362,6 +378,15 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       if (data['product'] is Map) {
         _product = Map<String, dynamic>.from(data['product'] as Map);
       }
+      if (data.containsKey('allow_mop_reduction')) {
+        _allowMopReduction = data['allow_mop_reduction'] == true;
+      }
+      if (data.containsKey('allow_partial_payments')) {
+        _allowPartialPayments = data['allow_partial_payments'] == true;
+      }
+      if (data.containsKey('automatic_cashback_enabled')) {
+        _automaticCashbackEnabled = data['automatic_cashback_enabled'] != false;
+      }
       if (replaceOffers || parsed.isNotEmpty) _offers = parsed;
       if (_paymentMode == MiniPosPaymentMode.finance &&
           !parsed.any((offer) =>
@@ -374,25 +399,35 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       }
       _dealerCashbackPaise =
           int.tryParse('${data['dealer_cashback_paise'] ?? 0}') ?? 0;
+      final mopPaise = int.tryParse('${_product?['mop_paise'] ?? ''}');
+      if (mopPaise != null) {
+        _reducedMopAmount.text =
+            ((mopPaise - _dealerCashbackPaise).clamp(0, mopPaise) / 100)
+                .toStringAsFixed(2);
+        _reducedMopError = null;
+      }
       _maximumDealerCashbackPaise = int.tryParse(
             '${data['maximum_dealer_cashback_paise'] ?? ''}',
           ) ??
           _maximumDealerCashbackPaise;
-      final approval = data['approval'] is Map ? data['approval'] as Map : null;
-      _confirmationsRequired = int.tryParse(
-              '${data['confirmations_required'] ?? approval?['confirmations_required'] ?? 0}') ??
-          0;
-      _confirmationsCompleted = int.tryParse(
-              '${data['confirmations_completed'] ?? approval?['confirmations_completed'] ?? 0}') ??
-          0;
-      _dealerActionRequired = data['dealer_action_required'] == true ||
-          _confirmationsCompleted < _confirmationsRequired;
+      final nextDirectPayment = data.containsKey('direct_payment_paise')
+          ? int.tryParse('${data['direct_payment_paise'] ?? 0}') ?? 0
+          : _directPaymentPaise;
+      if (replaceOffers || nextDirectPayment != _directPaymentPaise) {
+        _directPaymentConfirmed = false;
+      }
+      _directPaymentPaise = nextDirectPayment;
+      _directPaymentAmount.text =
+          (_directPaymentPaise / 100).toStringAsFixed(2);
+      _maximumDirectPaymentPaise = int.tryParse(
+            '${data['maximum_direct_payment_paise'] ?? ''}',
+          ) ??
+          _maximumDirectPaymentPaise;
       _hostedEmiBindingAvailable =
           data['hosted_emi_binding_available'] != false;
       if (cardOffer != null) {
         final payable = _cardPayableAmount(cardOffer);
         _cardAmount.text = (payable / 100).toStringAsFixed(2);
-        _cardAmountError = null;
       }
     });
   }
@@ -509,13 +544,9 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   }
 
   Future<void> _chooseAndSelectOffer(
-    Map<String, dynamic> offer, {
-    bool lossAccepted = false,
-  }) async {
-    final isCard = _planType(offer) == 'CARD';
-    if (_selecting ||
-        _selectedOffer != null ||
-        (_dealerActionRequired && !isCard)) {
+    Map<String, dynamic> offer,
+  ) async {
+    if (_selecting || _selectedOffer != null) {
       return;
     }
     final profile = '${offer['card_profile']}'.toLowerCase();
@@ -525,42 +556,40 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
           : MiniPosCardProfile.corporate;
       _selectedOfferId = '${offer['offer_id']}';
     });
-    await _selectOffer(cardLossAccepted: isCard && lossAccepted);
+    await _selectOffer();
   }
 
-  int _cardPayableAmount(Map<String, dynamic> offer) =>
-      int.tryParse('${offer['card_amount_paise'] ?? 0}') ?? 0;
-
-  int _maximumCardAmount(Map<String, dynamic> offer) {
-    final payable = _cardPayableAmount(offer);
-    final cashback =
-        int.tryParse('${offer['dealer_cashback_paise'] ?? 0}') ?? 0;
-    return int.tryParse(
-          '${offer['card_amount_before_dealer_cashback_paise'] ?? ''}',
-        ) ??
-        payable + cashback;
+  Future<void> _handleOfferSelection(Map<String, dynamic> offer) async {
+    if (_selecting ||
+        _recalculationScheduled ||
+        _loadingQuote ||
+        _selectedOffer != null) {
+      return;
+    }
+    await _chooseAndSelectOffer(offer);
   }
 
-  Future<bool> _confirmCardLoss() async {
+  Future<bool> _confirmDirectPaymentReceived() async {
+    if (_directPaymentPaise <= 0 || _directPaymentConfirmed) return true;
     var accepted = false;
-    return await showDialog<bool>(
+    final confirmed = await showDialog<bool>(
           context: context,
+          barrierDismissible: false,
           builder: (dialogContext) => MiniPosTheme(
             child: StatefulBuilder(
               builder: (dialogContext, setDialogState) => AlertDialog(
-                title: const Text('Confirm amount to pay'),
+                key: const ValueKey('confirm-direct-payment-dialog'),
+                title: const Text('Confirm amount received'),
                 content: CheckboxListTile(
-                  key: const ValueKey('card-loss-acceptance'),
+                  key: const ValueKey('direct-payment-acceptance'),
                   value: accepted,
                   contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
                   title: Text(
-                    'I accept the loss and wish to proceed with this amount',
-                    style: Theme.of(dialogContext).textTheme.bodyMedium,
+                    'I confirm that ${miniPosMoney(_directPaymentPaise)} has been received directly from the customer.',
                   ),
-                  onChanged: (value) => setDialogState(
-                    () => accepted = value == true,
-                  ),
+                  onChanged: (value) =>
+                      setDialogState(() => accepted = value == true),
                 ),
                 actions: [
                   TextButton(
@@ -568,7 +597,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                     child: const Text('Cancel'),
                   ),
                   FilledButton(
-                    key: const ValueKey('confirm-card-loss'),
+                    key: const ValueKey('confirm-direct-payment'),
                     onPressed: accepted
                         ? () => Navigator.of(dialogContext).pop(true)
                         : null,
@@ -580,10 +609,37 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
           ),
         ) ??
         false;
+    if (confirmed && mounted) {
+      setState(() => _directPaymentConfirmed = true);
+    }
+    return confirmed;
+  }
+
+  int _cardPayableAmount(Map<String, dynamic> offer) =>
+      int.tryParse(
+        '${offer['gateway_amount_paise'] ?? offer['card_amount_paise'] ?? 0}',
+      ) ??
+      0;
+
+  int _maximumCardAmount(Map<String, dynamic> offer) {
+    final payable = _cardPayableAmount(offer);
+    final cashback =
+        int.tryParse('${offer['dealer_cashback_paise'] ?? 0}') ?? 0;
+    final sellingMaximum = int.tryParse(
+          '${offer['card_amount_before_dealer_cashback_paise'] ?? ''}',
+        ) ??
+        payable + cashback;
+    final directPayment =
+        int.tryParse('${offer['direct_payment_paise'] ?? 0}') ?? 0;
+    return sellingMaximum - directPayment;
   }
 
   Future<void> _continueCardPayment(Map<String, dynamic> offer) async {
-    if (_selecting || _recalculatingCardAmount || _selectedOffer != null) {
+    if (_selecting ||
+        _recalculationScheduled ||
+        _loadingQuote ||
+        _recalculatingCardAmount ||
+        _selectedOffer != null) {
       return;
     }
     final raw = _cardAmount.text.trim();
@@ -592,26 +648,23 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     final maximumAmount = _maximumCardAmount(offer);
     final maximumCashback = _maximumDealerCashbackPaise ?? 0;
     if (amountPaise == null || amountPaise <= 0) {
-      setState(() => _cardAmountError = 'Enter a valid amount to pay.');
+      _reportError('Enter a valid amount to pay.');
       return;
     }
     if (amountPaise > maximumAmount) {
-      setState(() => _cardAmountError =
+      _reportError(
           'Amount cannot be more than ${miniPosMoney(maximumAmount)}.');
       return;
     }
     final cashbackPaise = maximumAmount - amountPaise;
     if (cashbackPaise > maximumCashback) {
-      setState(() => _cardAmountError =
+      _reportError(
           'Minimum amount to pay is ${miniPosMoney(maximumAmount - maximumCashback)}.');
       return;
     }
 
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _recalculatingCardAmount = true;
-      _cardAmountError = null;
-    });
+    setState(() => _recalculatingCardAmount = true);
     try {
       var selected = offer;
       if (_cardPayableAmount(offer) != amountPaise ||
@@ -622,7 +675,10 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
           if (RegExp(r'^[6-9]\d{9}$').hasMatch(_phone.text.trim()))
             'customer_phone': _phone.text.trim(),
           'card_profile': _profileValue,
+          'payment_type': 'card',
           'dealer_cashback_paise': cashbackPaise,
+          if (_allowPartialPayments)
+            'direct_payment_paise': _directPaymentPaise,
         });
         if (!mounted) return;
         _applyQuote(data, replaceOffers: true);
@@ -640,22 +696,18 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         selected = updated;
       }
 
-      final requiresLossAcceptance =
-          (int.tryParse('${selected['dealer_profit_paise'] ?? 0}') ?? 0) < 0;
-      final lossAccepted = !requiresLossAcceptance || await _confirmCardLoss();
-      if (!mounted || !lossAccepted) return;
-      await _chooseAndSelectOffer(selected, lossAccepted: lossAccepted);
+      if (!await _confirmDirectPaymentReceived() || !mounted) return;
+      await _chooseAndSelectOffer(selected);
     } catch (error) {
       if (mounted) {
-        setState(() => _cardAmountError =
-            _message(error, 'Unable to calculate the card payment.'));
+        _reportError(_message(error, 'Unable to calculate the card payment.'));
       }
     } finally {
       if (mounted) setState(() => _recalculatingCardAmount = false);
     }
   }
 
-  Future<void> _selectOffer({bool cardLossAccepted = false}) async {
+  Future<void> _selectOffer() async {
     if (_selecting || _selectedOfferId == null) return;
     setState(() => _selecting = true);
     try {
@@ -664,7 +716,8 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         'offer_id': _selectedOfferId,
         'card_profile': _selectedProfileValue,
         'terms_accepted': true,
-        if (cardLossAccepted) 'loss_accepted': true,
+        if (_directPaymentPaise > 0)
+          'direct_payment_confirmed': _directPaymentConfirmed,
       });
       if (data['selected_offer'] is! Map || data['frozen'] != true) {
         throw const MiniPosException(
@@ -682,19 +735,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         // matching server quote row already shown to the authenticated
         // shopkeeper so its dealer review does not disappear after freezing.
         _selectedOffer = {...?quoted, ...selected};
-        final approval =
-            data['approval'] is Map ? data['approval'] as Map : null;
-        _confirmationsRequired = int.tryParse(
-                '${data['confirmations_required'] ?? approval?['confirmations_required'] ?? 0}') ??
-            0;
-        _confirmationsCompleted = int.tryParse(
-                '${data['confirmations_completed'] ?? approval?['confirmations_completed'] ?? 0}') ??
-            0;
-        _dealerActionRequired = data['dealer_action_required'] == true ||
-            _confirmationsCompleted < _confirmationsRequired;
-        if (!_dealerActionRequired) {
-          _stage = MiniPosCheckoutStage.customerInfo;
-        }
+        _stage = MiniPosCheckoutStage.customerInfo;
       });
     } catch (error) {
       _reportError(_message(error, 'Unable to confirm this payment option.'));
@@ -703,63 +744,13 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     }
   }
 
-  Future<void> _reviewOwnerDecision() async {
-    if (_reviewing || !_dealerActionRequired) return;
-    final pin = _ownerPin.text.trim();
-    if (!RegExp(r'^\d{4,6}$').hasMatch(pin)) {
-      _reportError('Enter the owner PIN to continue.');
-      return;
-    }
-    setState(() => _reviewing = true);
-    try {
-      final data = await _post('minipos/emi/quotes/review', {
-        'quote_token': _quoteToken,
-        'owner_pin': pin,
-      });
-      if (data['dealer_review'] is! Map) {
-        throw const MiniPosException('Unable to load the owner review.');
-      }
-      if (mounted) {
-        setState(() {
-          _quoteToken = '${data['quote_token'] ?? _quoteToken}';
-          _dealerReview =
-              Map<String, dynamic>.from(data['dealer_review'] as Map);
-          _reasonTag = '${_dealerReview!['default_reason_tag'] ?? ''}'.trim();
-          if (_reasonTag!.isEmpty) _reasonTag = null;
-        });
-      }
-    } catch (error) {
-      _reportError(_message(error, 'Unable to load the owner review.'));
-    } finally {
-      if (mounted) setState(() => _reviewing = false);
-    }
-  }
-
-  Future<void> _confirmOwnerDecision() async {
-    if (_confirming || _dealerReview == null) return;
-    final confirmation = '${_dealerReview!['next_confirmation'] ?? ''}';
-    if (confirmation.isEmpty) return;
-    setState(() => _confirming = true);
-    try {
-      final data = await _post('minipos/emi/quotes/confirm', {
-        'quote_token': _quoteToken,
-        'owner_pin': _ownerPin.text.trim(),
-        'confirmation': confirmation,
-        if (_dealerReview!['reason_required'] == true) 'reason_tag': _reasonTag,
-      });
-      _ownerPin.clear();
-      _dealerReview = null;
-      _reasonTag = null;
-      _applyQuote(data);
-    } catch (error) {
-      _reportError(_message(error, 'Unable to record owner confirmation.'));
-    } finally {
-      if (mounted) setState(() => _confirming = false);
-    }
+  String _withDirectPaymentNotice(String message) {
+    if (_directPaymentPaise <= 0) return message;
+    return '$message ${miniPosMoney(_directPaymentPaise)} received directly remains with the shopkeeper and must be reconciled or refunded manually.';
   }
 
   Future<void> _startPayment() async {
-    if (_startingPayment || _selectedOffer == null || _dealerActionRequired) {
+    if (_startingPayment || _selectedOffer == null) {
       return;
     }
     if (_hasPendingPayment) {
@@ -768,10 +759,10 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       } catch (error) {
         await _cancelPayment(
           requireConfirmation: false,
-          cancelledMessage:
-              'Payment was not completed. The payment session was closed and the phone is available again.',
-          failureMessage:
-              'The gateway could not be reopened and the unpaid payment could not be closed automatically.',
+          cancelledMessage: _withDirectPaymentNotice(
+              'Payment was not completed. The payment session was closed and the phone is available again.'),
+          failureMessage: _withDirectPaymentNotice(
+              'The gateway could not be reopened and the unpaid payment could not be closed automatically.'),
         );
       }
       return;
@@ -809,10 +800,10 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       if (_hasPendingPayment) {
         await _cancelPayment(
           requireConfirmation: false,
-          cancelledMessage:
-              'Payment was not completed. The payment session was closed and the phone is available again.',
-          failureMessage:
-              'The gateway could not be opened and the unpaid payment could not be closed automatically.',
+          cancelledMessage: _withDirectPaymentNotice(
+              'Payment was not completed. The payment session was closed and the phone is available again.'),
+          failureMessage: _withDirectPaymentNotice(
+              'The gateway could not be opened and the unpaid payment could not be closed automatically.'),
         );
       } else {
         _reportError(_message(error, 'Unable to open the payment gateway.'));
@@ -864,10 +855,10 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     }
     unawaited(_cancelPayment(
       requireConfirmation: false,
-      cancelledMessage:
-          'Payment was not completed. The payment session was closed and the phone is available again.',
-      failureMessage:
-          'The gateway was closed, but the unpaid payment could not be cancelled automatically.',
+      cancelledMessage: _withDirectPaymentNotice(
+          'Payment was not completed. The payment session was closed and the phone is available again.'),
+      failureMessage: _withDirectPaymentNotice(
+          'The gateway was closed, but the unpaid payment could not be cancelled automatically.'),
     ));
   }
 
@@ -885,23 +876,26 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         _selectedOfferId = null;
         _selectedOffer = null;
         _offers = const [];
-        _dealerReview = null;
-        _ownerPin.clear();
       });
       await _calculateOffers(dealerCashbackPaise: dealerCashbackPaise);
       return;
     }
     if (_stage == MiniPosCheckoutStage.review) {
+      _paymentOptionsDebounce?.cancel();
+      _paymentOptionsDebounce = null;
+      _quoteRequestVersion++;
       setState(() {
+        _recalculationScheduled = false;
+        _recalculatingMop = false;
+        _recalculatingDirectPayment = false;
+        _loadingQuote = false;
         _stage = MiniPosCheckoutStage.customerMobile;
         _quoteToken = null;
         _selectedOfferId = null;
         _selectedOffer = null;
         _offers = const [];
         _product = null;
-        _dealerReview = null;
         _showDealerMargins = false;
-        _ownerPin.clear();
       });
       return;
     }
@@ -1119,9 +1113,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                       _paymentModeSelector(),
                       const SizedBox(height: 12),
                       _planList(),
-                      if (_dealerActionRequired &&
-                          _paymentMode != MiniPosPaymentMode.card)
-                        _ownerApproval(),
                     ],
                   ] else ...[
                     Text('Order information',
@@ -1158,6 +1149,83 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         ),
       );
 
+  void _schedulePaymentOptionsRecalculation() {
+    if (_selectedOffer != null || _stage != MiniPosCheckoutStage.review) return;
+    _paymentOptionsDebounce?.cancel();
+    if (!_recalculationScheduled) {
+      setState(() => _recalculationScheduled = true);
+    }
+    _paymentOptionsDebounce =
+        Timer(const Duration(milliseconds: 700), () async {
+      if (!mounted) return;
+      setState(() => _recalculationScheduled = false);
+      await _recalculatePaymentOptions();
+    });
+  }
+
+  Future<void> _recalculatePaymentOptions() async {
+    final canChangeAmount =
+        _paymentMode == MiniPosPaymentMode.card || _allowMopReduction;
+    if (!canChangeAmount ||
+        _loadingQuote ||
+        _recalculatingMop ||
+        _recalculatingDirectPayment ||
+        _selectedOffer != null) {
+      return;
+    }
+
+    var dealerCashbackPaise = _dealerCashbackPaise;
+    String? reducedMopError;
+    if (canChangeAmount) {
+      final mopPaise = int.tryParse('${_product?['mop_paise'] ?? ''}');
+      final rupees = double.tryParse(_reducedMopAmount.text.trim());
+      final amountPaise = rupees == null ? null : (rupees * 100).round();
+      if (mopPaise == null || amountPaise == null || amountPaise <= 0) {
+        reducedMopError = 'Enter a valid amount to pay.';
+      } else if (amountPaise > mopPaise) {
+        reducedMopError =
+            'Amount cannot be more than ${miniPosMoney(mopPaise)}.';
+      } else {
+        dealerCashbackPaise = mopPaise - amountPaise;
+        final maximumReduction = _maximumDealerCashbackPaise;
+        if (maximumReduction != null &&
+            dealerCashbackPaise > maximumReduction) {
+          reducedMopError =
+              'Minimum reduced MOP is ${miniPosMoney(mopPaise - maximumReduction)}.';
+        }
+      }
+    }
+
+    if (reducedMopError != null) {
+      setState(() {
+        _reducedMopError = reducedMopError;
+      });
+      return;
+    }
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _recalculatingMop = true;
+      _recalculatingDirectPayment = true;
+      _reducedMopError = null;
+    });
+    try {
+      await _calculateOffers(
+        dealerCashbackPaise: dealerCashbackPaise,
+        // The simplified flow sends the complete entered amount through the
+        // selected gateway method; no separate direct receipt is created.
+        directPaymentPaise: 0,
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _recalculatingMop = false;
+          _recalculatingDirectPayment = false;
+        });
+      }
+    }
+  }
+
   Widget _productSummary() => Container(
         key: const ValueKey('quote-product-summary'),
         padding: const EdgeInsets.all(14),
@@ -1177,6 +1245,56 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                 maxLines: 2, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 6),
           _summaryRow('MOP', _product!['mop_paise'], strong: true),
+          if (_paymentMode == MiniPosPaymentMode.card ||
+              _allowMopReduction) ...[
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('reduced-mop-input'),
+              controller: _reducedMopAmount,
+              enabled: !_loadingQuote &&
+                  !_recalculatingMop &&
+                  _selectedOffer == null,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(
+                  RegExp(r'^\d{0,7}(\.\d{0,2})?'),
+                ),
+              ],
+              decoration: InputDecoration(
+                labelText: 'Amount to pay',
+                helperText:
+                    'Payment options update automatically after you stop typing.',
+                prefixText: '₹ ',
+                errorText: _reducedMopError,
+                border: const OutlineInputBorder(),
+              ),
+              onChanged: (_) {
+                if (_reducedMopError != null) {
+                  setState(() => _reducedMopError = null);
+                }
+                _schedulePaymentOptionsRecalculation();
+              },
+            ),
+          ],
+          if (_paymentMode == MiniPosPaymentMode.card ||
+              _allowMopReduction) ...[
+            if (_recalculationScheduled ||
+                _recalculatingMop ||
+                _recalculatingDirectPayment ||
+                _loadingQuote) ...[
+              const SizedBox(height: 10),
+              const LinearProgressIndicator(
+                key: ValueKey('automatic-recalculation-progress'),
+                minHeight: 3,
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Updating payment options…',
+                style: TextStyle(color: Colors.black54, fontSize: 12),
+              ),
+            ],
+          ],
         ]),
       );
 
@@ -1190,12 +1308,14 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
             child: SegmentedButton<MiniPosPaymentMode>(
               key: const ValueKey('payment-mode-selector'),
               segments: [
-                const ButtonSegment(
+                ButtonSegment(
                   value: MiniPosPaymentMode.emi,
                   label: Text(
-                    'No Cost EMI\n(With Cash Back)',
+                    _automaticCashbackEnabled
+                        ? 'No Cost EMI\n(With Cash Back)'
+                        : 'No Cost EMI',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11, height: 1.05),
+                    style: const TextStyle(fontSize: 11, height: 1.05),
                   ),
                 ),
                 const ButtonSegment(
@@ -1221,7 +1341,9 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                   BorderSide(color: AppColors.primary),
                 ),
               ),
-              onSelectionChanged: _selectedOffer == null
+              onSelectionChanged: _selectedOffer == null &&
+                      !_recalculationScheduled &&
+                      !_loadingQuote
                   ? (value) => _changePaymentMode(value.first)
                   : null,
               showSelectedIcon: false,
@@ -1303,8 +1425,9 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         switch (_paymentMode) {
           MiniPosPaymentMode.card =>
             'Enter the amount to collect from the customer.',
-          MiniPosPaymentMode.emi =>
-            'Choose a No Cost EMI estimate with cashback. Final eligibility is confirmed in the gateway.',
+          MiniPosPaymentMode.emi => _automaticCashbackEnabled
+              ? 'Choose a No Cost EMI estimate with cashback. Final eligibility is confirmed in the gateway.'
+              : 'Choose a No Cost EMI estimate. Final eligibility is confirmed in the gateway.',
           MiniPosPaymentMode.finance =>
             'Choose a Cardless EMI estimate. Final eligibility is confirmed in the gateway.',
         },
@@ -1323,14 +1446,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
           ),
           child: const Text(
             'EMI plans are not available for this payment right now. You can continue with Card payment.',
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-      if (_dealerActionRequired && _paymentMode != MiniPosPaymentMode.card)
-        const Padding(
-          padding: EdgeInsets.only(top: 6),
-          child: Text(
-            'PIN confirmation is needed before you can continue.',
             style: TextStyle(fontWeight: FontWeight.w600),
           ),
         ),
@@ -1417,9 +1532,11 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     final monthly = offer['monthly_emi_paise'];
     final interestRate = _interestRateText(offer);
     final cashback = int.tryParse('${offer['cashback_paise'] ?? 0}') ?? 0;
-    final dealerCashback =
-        int.tryParse('${offer['dealer_cashback_paise'] ?? 0}') ?? 0;
-    final disabled = _dealerActionRequired || _selecting;
+    final disabled = _selecting ||
+        _recalculationScheduled ||
+        _loadingQuote ||
+        _recalculatingMop ||
+        _recalculatingDirectPayment;
 
     return Card(
       key: ValueKey('offer-$id'),
@@ -1441,7 +1558,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         label: '$months month EMI plan',
         child: InkWell(
           key: ValueKey('use-estimate-$id'),
-          onTap: disabled ? null : () => _chooseAndSelectOffer(offer),
+          onTap: disabled ? null : () => _handleOfferSelection(offer),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 13, 10, 13),
             child: Column(
@@ -1488,15 +1605,13 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                       fontSize: 12,
                     ),
                   ),
-                if (cashback > 0 || dealerCashback > 0) ...[
+                if (_automaticCashbackEnabled && cashback > 0) ...[
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      if (cashback > 0) _planBenefitChip('Cashback', cashback),
-                      if (dealerCashback > 0)
-                        _planBenefitChip('Dealer cashback', dealerCashback),
+                      _planBenefitChip('Cashback', cashback),
                     ],
                   ),
                 ],
@@ -1640,28 +1755,12 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
               ),
             const SizedBox(height: 6),
             if (type == 'CARD')
-              TextField(
-                key: const ValueKey('card-amount-input'),
-                controller: _cardAmount,
-                enabled: !_selecting && !_recalculatingCardAmount,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(
-                    RegExp(r'^\d{0,7}(\.\d{0,2})?'),
-                  ),
-                ],
-                decoration: InputDecoration(
-                  labelText: 'Amount to pay',
-                  prefixText: '₹ ',
-                  errorText: _cardAmountError,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (_cardAmountError != null) {
-                    setState(() => _cardAmountError = null);
-                  }
-                },
+              _summaryRow(
+                'Amount to pay',
+                offer['gateway_amount_paise'] ??
+                    offer['card_amount_paise'] ??
+                    offer['customer_payable_paise'],
+                strong: true,
               )
             else
               _summaryRow(
@@ -1671,12 +1770,10 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
               ),
             if (months > 0 && offer['monthly_emi_paise'] != null)
               _summaryRow('Monthly payment', offer['monthly_emi_paise']),
-            if (type != 'CARD' && offer['cashback_paise'] != null)
+            if (_automaticCashbackEnabled &&
+                type != 'CARD' &&
+                offer['cashback_paise'] != null)
               _summaryRow('Cashback', offer['cashback_paise']),
-            if (type != 'CARD' &&
-                (int.tryParse('${offer['dealer_cashback_paise'] ?? 0}') ?? 0) >
-                    0)
-              _summaryRow('Dealer cashback', offer['dealer_cashback_paise']),
             if (_showDealerMargins) _dealerProfitHighlight(id, offer),
             if (_selectedOffer == null) ...[
               const SizedBox(height: 10),
@@ -1684,13 +1781,16 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                 alignment: Alignment.centerRight,
                 child: OutlinedButton.icon(
                   key: ValueKey('use-estimate-$id'),
-                  onPressed: (_dealerActionRequired && type != 'CARD') ||
-                          _selecting ||
+                  onPressed: _selecting ||
+                          _recalculationScheduled ||
+                          _loadingQuote ||
+                          _recalculatingMop ||
+                          _recalculatingDirectPayment ||
                           _recalculatingCardAmount
                       ? null
                       : () => type == 'CARD'
                           ? _continueCardPayment(offer)
-                          : _chooseAndSelectOffer(offer),
+                          : _handleOfferSelection(offer),
                   icon: (_selecting || _recalculatingCardAmount) && selected
                       ? const SizedBox.square(
                           dimension: 16,
@@ -1712,92 +1812,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     );
   }
 
-  Widget _ownerApproval() => Container(
-        key: const ValueKey('owner-approval'),
-        padding: const EdgeInsets.all(14),
-        margin: const EdgeInsets.only(top: 12),
-        decoration: BoxDecoration(
-            color: const Color(0xFFFFF8E1),
-            borderRadius: BorderRadius.circular(12)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('PIN confirmation needed',
-              style: TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 6),
-          const Text(
-              'This sale has a lower profit margin than your minimum setting. Enter your PIN to review the payout and continue.'),
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('inline-owner-pin'),
-            controller: _ownerPin,
-            keyboardType: TextInputType.number,
-            obscureText: true,
-            enableSuggestions: false,
-            autocorrect: false,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(6),
-            ],
-            decoration: const InputDecoration(
-                labelText: 'Owner PIN', border: OutlineInputBorder()),
-          ),
-          const SizedBox(height: 10),
-          if (_dealerReview == null)
-            FilledButton(
-                key: const ValueKey('review-owner-decision'),
-                onPressed: _reviewing ? null : _reviewOwnerDecision,
-                child: Text(_reviewing ? 'Loading…' : 'Review payout'))
-          else ...[
-            _dealerReviewDetails(_dealerReview!),
-            if (_dealerReview!['reason_required'] == true) ...[
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                key: const ValueKey('loss-reason'),
-                initialValue: _reasonTag,
-                decoration: const InputDecoration(
-                    labelText: 'Reason for accepting loss',
-                    border: OutlineInputBorder()),
-                items: (_dealerReview!['reason_tags'] as List? ?? const [])
-                    .whereType<Map>()
-                    .map((item) => DropdownMenuItem<String>(
-                          value: '${item['value']}',
-                          child: Text('${item['label'] ?? item['value']}'),
-                        ))
-                    .toList(),
-                onChanged: (value) => setState(() => _reasonTag = value),
-              ),
-            ],
-            const SizedBox(height: 10),
-            FilledButton(
-                key: const ValueKey('confirm-owner-decision'),
-                onPressed: _confirming ? null : _confirmOwnerDecision,
-                child: Text(_confirming ? 'Confirming…' : 'Confirm decision')),
-          ],
-        ]),
-      );
-
-  Widget _dealerReviewDetails(Map<String, dynamic> review) => Container(
-        key: const ValueKey('dealer-review-details'),
-        margin: const EdgeInsets.only(top: 12),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-            color: Colors.white, borderRadius: BorderRadius.circular(10)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (review['message'] is String) Text('${review['message']}'),
-          const SizedBox(height: 8),
-          _summaryRow('Dealer cost', review['dealer_cost_paise']),
-          _summaryRow('Proposed payout', review['proposed_payout_paise']),
-          _summaryRow('Proposed margin', review['proposed_margin_paise'],
-              strong: true),
-          if (review['below_cost'] == true)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text('Warning: this payout is below dealer cost.',
-                  style: TextStyle(
-                      color: Colors.red, fontWeight: FontWeight.w700)),
-            ),
-        ]),
-      );
-
   Widget _paymentActions() => Padding(
         padding: const EdgeInsets.only(top: 18),
         child: Column(children: [
@@ -1806,9 +1820,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
             child: FilledButton.icon(
               key: const ValueKey('pay-now'),
               onPressed:
-                  _dealerActionRequired || _startingPayment || _verifyingPayment
-                      ? null
-                      : _startPayment,
+                  _startingPayment || _verifyingPayment ? null : _startPayment,
               icon: const Icon(Icons.lock_outline),
               label: Padding(
                 padding: const EdgeInsets.all(12),
@@ -1957,15 +1969,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
         ),
       );
 
-  int? _dealerCostPaise(Map<String, dynamic> offer) {
-    final finalPayout = num.tryParse(
-      '${offer['final_dealer_payout_paise'] ?? offer['quoted_dealer_payout_paise'] ?? offer['dealer_payout_paise'] ?? ''}',
-    );
-    final profit = num.tryParse('${offer['dealer_profit_paise'] ?? ''}');
-    if (finalPayout == null || profit == null) return null;
-    return (finalPayout - profit).round();
-  }
-
   int? _convenienceFeePaise(Map<String, dynamic> offer) {
     final explicit =
         num.tryParse('${offer['convenience_fee_paise'] ?? ''}'.trim());
@@ -2016,7 +2019,6 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   Future<void> _showChargeBreakdown(Map<String, dynamic> offer) async {
     final months = int.tryParse('${offer['tenure_months'] ?? 0}') ?? 0;
     final interestRate = _interestRateText(offer);
-    var revealProfit = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2024,7 +2026,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
       useSafeArea: true,
       builder: (sheetContext) => MiniPosTheme(
         child: StatefulBuilder(
-          builder: (sheetContext, setSheetState) => FractionallySizedBox(
+          builder: (sheetContext, _) => FractionallySizedBox(
             heightFactor: .72,
             child: Container(
               key: const ValueKey('charge-breakdown-drawer'),
@@ -2117,50 +2119,17 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                           if (months > 0 && offer['monthly_emi_paise'] != null)
                             _summaryRow(
                                 'Monthly payment', offer['monthly_emi_paise']),
-                          _summaryRow('Cashback', offer['cashback_paise']),
-                          if ((int.tryParse(
-                                      '${offer['dealer_cashback_paise'] ?? 0}') ??
-                                  0) >
-                              0)
-                            _summaryRow(
-                              'Dealer cashback',
-                              offer['dealer_cashback_paise'],
-                            ),
                           const SizedBox(height: 14),
                           _breakdownSummarySection(
                             key: const ValueKey('payout-summary-section'),
                             title: 'Payout summary',
                             children: [
                               _summaryRow(
-                                'Purchase cost',
-                                _dealerCostPaise(offer),
-                                masked: !revealProfit,
-                                valueKey: ValueKey(
-                                  'purchase-cost-value-${offer['offer_id']}',
-                                ),
-                              ),
-                              _summaryRow(
                                 'Final payout',
                                 offer['final_dealer_payout_paise'] ??
                                     offer['quoted_dealer_payout_paise'] ??
                                     offer['dealer_payout_paise'],
                                 strong: true,
-                              ),
-                              _dealerProfitHighlight(
-                                'breakdown-${offer['offer_id']}',
-                                offer,
-                                label: 'Your profit',
-                                revealed: revealProfit,
-                                onVisibilityPressed: () async {
-                                  if (revealProfit) {
-                                    setSheetState(() => revealProfit = false);
-                                    return;
-                                  }
-                                  if (await _verifyProfitPin() &&
-                                      sheetContext.mounted) {
-                                    setSheetState(() => revealProfit = true);
-                                  }
-                                },
                               ),
                             ],
                           ),

@@ -170,6 +170,12 @@ class _MiniPosOrderDetailPageState extends State<MiniPosOrderDetailPage> {
         .join(', ');
     final settlement =
         order['settlement'] is Map ? order['settlement'] as Map : null;
+    final directPayment = (order['direct_payment_paise'] as num?)?.toInt() ?? 0;
+    final sellingPrice = order['selling_price_paise'] ??
+        order['commercial_total_paise'] ??
+        order['total'];
+    final gatewayAmount =
+        order['gateway_amount_paise'] ?? order['gateway_total_paise'];
 
     return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -199,8 +205,12 @@ class _MiniPosOrderDetailPageState extends State<MiniPosOrderDetailPage> {
               _detailRow('Previous order fees',
                   miniPosMoney(oldBaseFee + oldExtraFee)),
             const Divider(height: 24, color: Color(0xFFE5E7EC)),
-            _detailRow('Total Amount', miniPosMoney(order['total']),
+            _detailRow('Total Amount', miniPosMoney(sellingPrice),
                 strong: true),
+            if (directPayment > 0) ...[
+              _detailRow('Received directly', miniPosMoney(directPayment)),
+              _detailRow('Paid through EMI/Card', miniPosMoney(gatewayAmount)),
+            ],
           ])),
           _title('Payment & settlement'),
           _card(
@@ -218,6 +228,15 @@ class _MiniPosOrderDetailPageState extends State<MiniPosOrderDetailPage> {
                     '${settlement?['status'] ?? order['split_status'] ?? ''}')),
             _detailRow('Bank settlement',
                 _settlementLabel('${settlement?['settlement_status'] ?? ''}')),
+            if (directPayment > 0) ...[
+              _detailRow('Received directly', miniPosMoney(directPayment)),
+              if (order['total_dealer_receipt_paise'] != null)
+                _detailRow(
+                  'Total shopkeeper receipt',
+                  miniPosMoney(order['total_dealer_receipt_paise']),
+                  strong: true,
+                ),
+            ],
             if (payment == 'pending') ...[
               const SizedBox(height: 12),
               SizedBox(

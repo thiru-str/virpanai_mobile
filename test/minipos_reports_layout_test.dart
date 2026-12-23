@@ -4,6 +4,27 @@ import 'package:waioz/ui/minipos/minipos_reports_page.dart';
 import 'package:waioz/ui/minipos/minipos_widgets.dart';
 
 void main() {
+  testWidgets('report summary separates direct and gateway payments',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: MiniPosReportSummary(summary: {
+          'order_count': 1,
+          'units': 1,
+          'customer_paid_paise': 3300000,
+          'direct_payment_paise': 800000,
+          'gateway_paid_paise': 2500000,
+          'shopkeeper_payout_paise': 2900000,
+          'cashback_paise': 0,
+        }),
+      ),
+    ));
+    expect(find.text('Received directly'), findsOneWidget);
+    expect(find.text('Gateway payments'), findsOneWidget);
+    expect(find.text('₹8,000.00'), findsOneWidget);
+    expect(find.text('₹25,000.00'), findsOneWidget);
+  });
+
   for (final size in const [
     Size(280, 640),
     Size(320, 568),
