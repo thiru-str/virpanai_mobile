@@ -19,6 +19,13 @@ class ProvisionalLine {
   final String? thumbnail;
   final num? unitPrice;
 
+  /// Product subscriptions. With [choosesPurchaseType] the add names the
+  /// purchase type: [subscription] (`{interval, interval_count}`) subscribes
+  /// the line at the server's subscription price, null makes it one-time.
+  /// Without it the line keeps whatever it is.
+  final bool choosesPurchaseType;
+  final Map<String, dynamic>? subscription;
+
   const ProvisionalLine({
     required this.variantId,
     required this.quantity,
@@ -27,6 +34,8 @@ class ProvisionalLine {
     this.variantTitle,
     this.thumbnail,
     this.unitPrice,
+    this.choosesPurchaseType = false,
+    this.subscription,
   });
 }
 
@@ -90,7 +99,9 @@ Map<String, dynamic> _buildProvisionalLine(ProvisionalLine line) => {
       'thumbnail': line.thumbnail,
       'quantity': line.quantity,
       'unit_price': line.unitPrice,
-      'metadata': <String, dynamic>{},
+      'metadata': <String, dynamic>{
+        if (line.subscription != null) 'subscription': line.subscription,
+      },
       'adjustments': <dynamic>[],
       'in_stock': true,
       'error': '',

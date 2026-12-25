@@ -535,13 +535,20 @@ class Metadata {
   num? pointsApplied;
   num? discountAmount;
 
-  Metadata({this.type, this.percentage, this.pointsApplied, this.discountAmount});
+  /// Product subscriptions: `{interval, interval_count, discount_percent, label}`
+  /// when the line is bought on a repeat delivery.
+  Map<String, dynamic>? subscription;
+
+  Metadata({this.type, this.percentage, this.pointsApplied, this.discountAmount, this.subscription});
 
   factory Metadata.fromJson(Map<String, dynamic> json) => Metadata(
     type: json["type"],
     percentage: json["percentage"],
     pointsApplied: json["points_applied"],
     discountAmount: json["discount_amount"],
+    subscription: json["subscription"] is Map
+        ? Map<String, dynamic>.from(json["subscription"] as Map)
+        : null,
   );
 
   Map<String, dynamic> toJson() => {
@@ -549,6 +556,7 @@ class Metadata {
     "percentage": percentage,
     "points_applied": pointsApplied,
     "discount_amount": discountAmount,
+    if (subscription != null) "subscription": subscription,
   };
 }
 

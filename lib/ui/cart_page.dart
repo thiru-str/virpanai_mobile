@@ -19,6 +19,7 @@ import 'package:waioz/ui/phone_number_page.dart';
 import 'package:waioz/ui/widgets/calculation_bottom_sheet.dart';
 import 'package:waioz/ui/widgets/app_shimmer.dart';
 import 'package:waioz/ui/widgets/cart_item_card.dart';
+import 'package:waioz/ui/widgets/subscribe_choice.dart';
 import 'package:waioz/ui/widgets/cashfree_emi_options.dart';
 import 'package:waioz/ui/widgets/common_header_app_bar.dart';
 import 'package:waioz/ui/widgets/coupon_bottom_sheet.dart';
@@ -421,6 +422,9 @@ class _CartPageState extends State<CartPage>
                                           productName:
                                               cartItem.productTitle ?? '',
                                           error: cartItem.error ?? '',
+                                          subscriptionNote:
+                                              subscriptionLineNote(cartItem
+                                                  .metadata?.subscription),
                                           size: (cartItem.variantTitle ??
                                                       "Default variant") ==
                                                   "Default variant"

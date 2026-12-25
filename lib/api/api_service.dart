@@ -850,12 +850,25 @@ class ApiService {
   /// returns the settled cart body `{ cart }`. A cart completed by a previous
   /// order answers 409: pick up the store's current cart once and retry.
   Future<Map<String, dynamic>> addCartLine(
-      BuildContext? context, String variantId, int quantity) async {
+      BuildContext? context, String variantId, int quantity,
+      {bool choosesPurchaseType = false, Map<String, dynamic>? subscription}) async {
     final cartId = await SharedPreferencesUtil().getString('cart_id');
+    // Product subscriptions: naming `subscription` (a frequency, or null for
+    // one-time) chooses the purchase type; the server sets the price.
+    final metadata = choosesPurchaseType
+        ? {
+            "subscription": subscription == null
+                ? null
+                : {
+                    "interval": subscription["interval"],
+                    "interval_count": subscription["interval_count"],
+                  }
+          }
+        : <String, dynamic>{};
     Future<Map<String, dynamic>> send(String? id) => _sendJson(
           'POST',
           'store/custom-carts/$id/line-items',
-          data: {"variant_id": variantId, "quantity": quantity, "metadata": {}},
+          data: {"variant_id": variantId, "quantity": quantity, "metadata": metadata},
           queryParameters: _fullCartQuery,
           context: context,
         );
@@ -874,6 +887,46 @@ class ApiService {
       return send(fresh);
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // Product subscriptions (backend extension `subscriptions`)
+
+  /// What the product page may offer, or null when the store has no
+  /// subscriptions, the product isn't on one, or the backend predates them.
+  Future<Map<String, dynamic>?> getSubscriptionOffer(String productId) async {
+    try {
+      final body = await _sendJson('GET', 'store/subscription-offer',
+          queryParameters: {'product_id': productId});
+      final offer = body['offer'];
+      if (offer is! Map) return null;
+      final map = Map<String, dynamic>.from(offer);
+      final frequencies = map['frequencies'];
+      if (map['enabled'] != true || map['eligible'] != true || frequencies is! List || frequencies.isEmpty) {
+        return null;
+      }
+      return map;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// `{subscriptions: [...], options: {...}}` for the signed-in shopper.
+  Future<Map<String, dynamic>> listSubscriptions(BuildContext? context) =>
+      _sendJson('GET', 'store/subscriptions', context: context);
+
+  /// pause, resume, skip, cancel, or update (quantity, interval,
+  /// interval_count, payment_method, address_id).
+  Future<Map<String, dynamic>> subscriptionAction(
+          BuildContext? context, String id, Map<String, dynamic> body) =>
+      _sendJson('POST', 'store/subscriptions/$id', data: body, context: context);
+
+  /// Starts Razorpay autopay; the answer carries Razorpay's `short_url`.
+  Future<Map<String, dynamic>> startSubscriptionAutopay(BuildContext? context, String id) =>
+      _sendJson('POST', 'store/subscriptions/$id/autopay', data: {}, context: context);
+
+  /// Reads the mandate's status back from Razorpay.
+  Future<Map<String, dynamic>> refreshSubscriptionAutopay(BuildContext? context, String id) =>
+      _sendJson('GET', 'store/subscriptions/$id/autopay', context: context);
 
   /// Sets a line's quantity; the body may carry a `notice` when the backend
   /// lowered it to the stock that is left.

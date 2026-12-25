@@ -13,6 +13,9 @@ class CartItemCard extends StatelessWidget {
   final String color;
   final String price;
   final String error;
+
+  /// "Subscribed, every 2 weeks, 10% off" for a subscribe-and-save line.
+  final String subscriptionNote;
   final int quantity;
   final bool isUpdating; // New field
 
@@ -31,6 +34,7 @@ class CartItemCard extends StatelessWidget {
     required this.color,
     required this.price,
     this.error = '',
+    this.subscriptionNote = '',
     required this.quantity,
     this.isUpdating = false,
     this.priceUpdating = false,
@@ -122,6 +126,26 @@ class CartItemCard extends StatelessWidget {
                               color: Colors.black54,
                             ),
                           ),
+                          if (subscriptionNote.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Icon(Icons.autorenew_rounded,
+                                    size: 14, color: AppColors.primary),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    subscriptionNote,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: UiTypography.cardSubtitle(
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),

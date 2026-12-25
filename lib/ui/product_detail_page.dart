@@ -33,6 +33,7 @@ import 'package:waioz/utility/app_utils.dart';
 import 'package:waioz/utility/cart_optimistic.dart';
 import 'package:waioz/utility/cart_store.dart';
 import 'package:waioz/utility/variant_order.dart';
+import 'package:waioz/ui/widgets/subscribe_choice.dart';
 import 'package:waioz/utility/currency_util.dart';
 import 'package:waioz/utility/font_utils.dart';
 import 'package:waioz/utility/image_fallback_widget.dart';
@@ -85,6 +86,14 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
 
   int _cartLineItemQty = 0;
   String? _cartLineItemId;
+
+  // Product subscriptions (backend extension `subscriptions`). The offer is
+  // null when the store or this product doesn't offer subscribe and save.
+  Map<String, dynamic>? _subscriptionOffer;
+  bool _subscribe = false;
+  String _frequencyKey = '';
+  // The matched cart line's subscription (null = bought once).
+  Map<String, dynamic>? _cartLineSubscription;
 
   bool showVariantSelection = false;
 
@@ -634,6 +643,20 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
       children: [
         const SizedBox(height: 18),
         if (showVariantSelection) buildDynamicVariantSelection(),
+        if (_subscriptionOffer != null) ...[
+          SubscribeChoice(
+            offer: _subscriptionOffer!,
+            subscribe: _subscribe,
+            frequencyKey: _frequencyKey,
+            price: selectedVariant?.calculatedPrice?.calculatedAmount,
+            onModeChanged: (v) => setState(() => _subscribe = v),
+            onFrequencyChanged: (k) => setState(() {
+              _frequencyKey = k;
+              _subscribe = true;
+            }),
+          ),
+          const SizedBox(height: 18),
+        ],
         Text(
           AppStrings.select_qty,
           style: UiTypography.cardTitle().copyWith(fontSize: 16),
@@ -743,6 +766,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
       productPresentInCart = false;
       _cartLineItemQty = 0;
       _cartLineItemId = null;
+      _cartLineSubscription = null;
       return;
     }
     final items = cartResponse!.cart!.items!;
@@ -752,6 +776,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
         );
     _cartLineItemQty = match?.quantity ?? 0;
     _cartLineItemId = match?.id;
+    _cartLineSubscription = match?.metadata?.subscription;
     productPresentInCart = _cartLineItemQty > 0;
     if (_cartLineItemQty > 0) {
       selectedQuantity = _cartLineItemQty;
@@ -1127,6 +1152,20 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
                       return;
                     }
                     if (productPresentInCart == true &&
+                        _cartLineItemId != null &&
+                        _purchaseTypeChanged) {
+                      // Bought the other way (once vs subscribed): swap the
+                      // line for one of the chosen kind.
+                      CartStore.instance
+                          .setLineQuantity(context, _cartLineItemId!, 0);
+                      addProductWithAddOnsToCart(
+                        mainQty: selectedQuantity,
+                        mainVariantId: selectedVariantId!,
+                        addOns: [],
+                      );
+                      return;
+                    }
+                    if (productPresentInCart == true &&
                         _cartLineItemId != null) {
                       // Already in the cart: the button sets the line to the
                       // chosen quantity (instant, like every other cart change).
@@ -1173,11 +1212,13 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
                         ? AppStrings.select_variant
                         : stockNotAvailable
                             ? AppStrings.out_of_stock
-                            : (productPresentInCart == true
+                            : (productPresentInCart == true && !_purchaseTypeChanged
                                 ? (selectedQuantity == 0
                                     ? 'Remove from cart'
                                     : AppStrings.update_cart)
-                                : AppStrings.add_to_cart),
+                                : (_subscriptionSelection != null
+                                    ? 'Subscribe'
+                                    : AppStrings.add_to_cart)),
                     style: FontUtils.primaryFontStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -1201,6 +1242,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
       setState(() {
         product = response.product;
       });
+      _loadSubscriptionOffer();
       if (product != null &&
           product!.variants != null &&
           product!.variants!.isNotEmpty) {
@@ -1425,6 +1467,40 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     }
   }
 
+  Map<String, dynamic>? get _subscriptionSelection =>
+      SubscribeChoice.selection(_subscriptionOffer, _subscribe, _frequencyKey);
+
+  /// True when the cart holds this variant bought the other way (or on a
+  /// different frequency) from what the shopper has now chosen.
+  bool get _purchaseTypeChanged {
+    if (_subscriptionOffer == null || productPresentInCart != true) return false;
+    final want = _subscriptionSelection;
+    final have = _cartLineSubscription;
+    if (want == null && have == null) return false;
+    if (want == null || have == null) return true;
+    return '${want['interval']}:${want['interval_count']}' !=
+        '${have['interval']}:${have['interval_count']}';
+  }
+
+  Future<void> _loadSubscriptionOffer() async {
+    final id = product?.id;
+    if (id == null) return;
+    final offer = await ApiService().getSubscriptionOffer(id);
+    if (!mounted || offer == null) return;
+    final list = SubscribeChoice.frequenciesOf(offer);
+    if (list.isEmpty) return;
+    setState(() {
+      _subscriptionOffer = offer;
+      _frequencyKey = SubscribeChoice.keyOf(list.first);
+      // A line already subscribed opens on its own choice.
+      final have = _cartLineSubscription;
+      if (have != null) {
+        _subscribe = true;
+        _frequencyKey = '${have['interval']}:${have['interval_count']}';
+      }
+    });
+  }
+
   // The badge and cart change on tap; each add waits its turn in the cart
   // queue and rolls back with the server's message when it is refused.
   void addProductWithAddOnsToCart({
@@ -1433,6 +1509,9 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     required List<ProductResponse.Product> addOns,
   }) {
     final store = CartStore.instance;
+    final subscription = _subscriptionSelection;
+    final price = selectedVariant?.calculatedPrice?.calculatedAmount;
+    final discount = (subscription?['discount_percent'] as num?) ?? 0;
     store.addVariant(
       context,
       ProvisionalLine(
@@ -1442,7 +1521,13 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
         productTitle: product?.title,
         variantTitle: selectedVariant?.title,
         thumbnail: product?.thumbnail,
-        unitPrice: selectedVariant?.calculatedPrice?.calculatedAmount,
+        // The server sets the real subscription price; this is the
+        // optimistic figure until it answers.
+        unitPrice: price == null || subscription == null
+            ? price
+            : (price * (100 - discount)).round() / 100,
+        choosesPurchaseType: _subscriptionOffer != null,
+        subscription: subscription,
       ),
     );
 

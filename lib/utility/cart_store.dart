@@ -104,7 +104,13 @@ class CartStore {
     }
     await _prepare(context);
     return _queue.enqueue(
-      (_) => _send(() => ApiService().addCartLine(_liveContext, line.variantId, line.quantity)),
+      (_) => _send(() => ApiService().addCartLine(
+            _liveContext,
+            line.variantId,
+            line.quantity,
+            choosesPurchaseType: line.choosesPurchaseType,
+            subscription: line.subscription,
+          )),
       optimistic: (cart) => addItem(cart, line),
       rollbackMessage: 'Could not add to cart',
     );

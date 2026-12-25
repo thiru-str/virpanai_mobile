@@ -21,6 +21,7 @@ import 'package:waioz/utility/app_error_reporter.dart';
 import 'package:waioz/utility/app_strings.dart';
 import 'package:waioz/utility/font_utils.dart';
 import 'package:waioz/utility/page_route_utils.dart';
+import 'package:waioz/ui/subscriptions_page.dart';
 import 'package:waioz/utility/shared_preferences_util.dart';
 import 'package:waioz/utility/ui_typography.dart';
 import 'package:waioz/utility/version_utils.dart';
@@ -152,6 +153,15 @@ class _SettingsPageState extends State<SettingsPage> {
                                 onTap: () {
                                   PageRouteUtils.pushWithSlide(
                                       context, const WalletPage());
+                                },
+                              ),
+                            if (enabledExtensions.contains('subscriptions'))
+                              _buildProfileItem(
+                                icon: Icons.autorenew_rounded,
+                                title: 'My subscriptions',
+                                onTap: () {
+                                  PageRouteUtils.pushWithSlide(
+                                      context, const SubscriptionsPage());
                                 },
                               ),
                             if (enabledExtensions.contains('loyalty'))
