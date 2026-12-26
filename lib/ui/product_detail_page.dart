@@ -45,6 +45,8 @@ import '../model/product_response.dart' hide Image;
 import '../utility/common_html.dart';
 import '../utility/full_screen_carousel.dart';
 import 'bottom_nav_page.dart';
+import 'bundles_page.dart';
+import 'enquiry_page.dart';
 import 'widgets/loyalty_earn_preview.dart';
 import 'widgets/cashfree_emi_options.dart';
 
@@ -221,6 +223,13 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
                                       index: 1, child: buildProductDetails()),
                                   AppReveal(
                                       index: 2, child: buildCartSection()),
+                                  ProductBundlesAndEnquiry(
+                                    productId: widget.productId,
+                                    onEnquiry: (slug) => PageRouteUtils.pushWithSlide(
+                                      context,
+                                      EnquiryPage(slug: slug, productId: widget.productId),
+                                    ),
+                                  ),
                                   const SizedBox(height: 15),
                                   AppReveal(
                                       index: 3,

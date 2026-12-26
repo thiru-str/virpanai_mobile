@@ -11,6 +11,8 @@ import '../model/home_page_response.dart';
 import '../model/product_categories_response.dart';
 import '../ui/product_detail_page.dart';
 import '../ui/product_page.dart';
+import '../ui/bundles_page.dart';
+import '../ui/enquiry_page.dart';
 import 'app_strings.dart';
 
 class RedirectUtils {
@@ -161,6 +163,9 @@ class RedirectUtils {
     final raw = (redirectData.redirectUrlData?.url ?? '').trim();
     if (raw.isEmpty) return;
     final uri = Uri.tryParse(raw);
+    // Enquiry forms and bundles open in the app even from a full store link
+    // ("…/enquiry/bulk-order", "…?enquiry=bulk-order", "…/bundles/mix").
+    if (uri != null && _openEnquiryOrBundle(context, uri)) return;
     if (uri != null && uri.hasScheme) {
       await _launchExternalLink(redirectData);
       return;
@@ -197,6 +202,31 @@ class RedirectUtils {
       return;
     }
     debugPrint('Unhandled storefront link: $raw');
+  }
+
+  static final RegExp _slug = RegExp(r'^[a-z0-9-]{1,80}$');
+
+  static bool _openEnquiryOrBundle(BuildContext context, Uri uri) {
+    var segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (segments.length > 1 && segments.first.length == 2) segments = segments.sublist(1);
+    final head = segments.isEmpty ? '' : segments.first.toLowerCase();
+    final popup = uri.queryParameters['enquiry'];
+    if (popup != null && _slug.hasMatch(popup)) {
+      PageRouteUtils.pushWithSlide(
+          context, EnquiryPage(slug: popup, productId: uri.queryParameters['enquiry_product']));
+      return true;
+    }
+    if (head == 'enquiry' && segments.length > 1 && _slug.hasMatch(segments[1])) {
+      PageRouteUtils.pushWithSlide(context, EnquiryPage(slug: segments[1], productId: uri.queryParameters['product']));
+      return true;
+    }
+    // A full address to another site may have its own /bundles page.
+    if (head == 'bundles' && !uri.hasScheme) {
+      PageRouteUtils.pushWithSlide(
+          context, segments.length > 1 ? BundlePage(slug: segments[1]) : const BundlesListPage());
+      return true;
+    }
+    return false;
   }
 
   static Future<List<ProductCategory>>? _categories;

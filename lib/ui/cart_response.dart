@@ -539,7 +539,11 @@ class Metadata {
   /// when the line is bought on a repeat delivery.
   Map<String, dynamic>? subscription;
 
-  Metadata({this.type, this.percentage, this.pointsApplied, this.discountAmount, this.subscription});
+  /// Bundles: `{key, bundle_id, slug, title, kind, count, per_bundle, ...}`
+  /// when the line is part of a set bundle or a built box.
+  Map<String, dynamic>? bundle;
+
+  Metadata({this.type, this.percentage, this.pointsApplied, this.discountAmount, this.subscription, this.bundle});
 
   factory Metadata.fromJson(Map<String, dynamic> json) => Metadata(
     type: json["type"],
@@ -549,6 +553,9 @@ class Metadata {
     subscription: json["subscription"] is Map
         ? Map<String, dynamic>.from(json["subscription"] as Map)
         : null,
+    bundle: json["bundle"] is Map && (json["bundle"] as Map)["key"] != null
+        ? Map<String, dynamic>.from(json["bundle"] as Map)
+        : null,
   );
 
   Map<String, dynamic> toJson() => {
@@ -557,6 +564,7 @@ class Metadata {
     "points_applied": pointsApplied,
     "discount_amount": discountAmount,
     if (subscription != null) "subscription": subscription,
+    if (bundle != null) "bundle": bundle,
   };
 }
 

@@ -138,6 +138,38 @@ class CartStore {
     );
   }
 
+  // Bundles: the server prices and splits them into lines, so there is no
+  // optimistic guess; the queue publishes the cart the server returns.
+
+  /// A set bundle ([count] sets) or a built box ([picks]).
+  Future<CartMutationResult?> addBundle(BuildContext? context, String bundleId,
+      {int? count, List<Map<String, dynamic>>? picks}) async {
+    final cartId = await SharedPreferencesUtil().getString('cart_id');
+    if (cartId == null || cartId.isEmpty) {
+      AppUtils.showToast(await AppUtils.isLoggedIn()
+          ? 'Your cart is still loading. Please try again.'
+          : 'Please log in to add items to your cart.');
+      return null;
+    }
+    await _prepare(context);
+    return _queue.enqueue(
+      (_) => _send(() => ApiService().addBundleToCart(_liveContext, bundleId, count: count, picks: picks)),
+      rollbackMessage: 'Could not add the bundle',
+    );
+  }
+
+  Future<CartMutationResult?> setBundleCount(BuildContext? context, String key, int count) async {
+    await _prepare(context);
+    return _queue.enqueue(
+      (_) => _send(() => count <= 0
+          ? ApiService().removeBundleFromCart(_liveContext, key)
+          : ApiService().setBundleCount(_liveContext, key, count)),
+      rollbackMessage: 'Could not update the bundle',
+    );
+  }
+
+  Future<CartMutationResult?> removeBundle(BuildContext? context, String key) => setBundleCount(context, key, 0);
+
   /// A +/- stepper on a product card: changes the variant's line, or adds it.
   Future<CartMutationResult?> changeVariantQuantity(
     BuildContext? context,

@@ -16,6 +16,10 @@ class CartItemCard extends StatelessWidget {
 
   /// "Subscribed, every 2 weeks, 10% off" for a subscribe-and-save line.
   final String subscriptionNote;
+
+  /// Bundles: shown under the details instead of the card's own stepper
+  /// when the line is part of a set bundle or a built box.
+  final Widget? bundleNote;
   final int quantity;
   final bool isUpdating; // New field
 
@@ -35,6 +39,7 @@ class CartItemCard extends StatelessWidget {
     required this.price,
     this.error = '',
     this.subscriptionNote = '',
+    this.bundleNote,
     required this.quantity,
     this.isUpdating = false,
     this.priceUpdating = false,
@@ -146,6 +151,7 @@ class CartItemCard extends StatelessWidget {
                               ],
                             ),
                           ],
+                          if (bundleNote != null) bundleNote!,
                         ],
                       ),
                     ),
@@ -174,7 +180,7 @@ class CartItemCard extends StatelessWidget {
                                   .copyWith(fontSize: 16),
                             ),
                           ),
-                          Column(
+                          if (bundleNote == null) Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [

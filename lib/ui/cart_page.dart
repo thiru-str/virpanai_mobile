@@ -20,6 +20,7 @@ import 'package:waioz/ui/widgets/calculation_bottom_sheet.dart';
 import 'package:waioz/ui/widgets/app_shimmer.dart';
 import 'package:waioz/ui/widgets/cart_item_card.dart';
 import 'package:waioz/ui/widgets/subscribe_choice.dart';
+import 'package:waioz/ui/widgets/bundle_line.dart';
 import 'package:waioz/ui/widgets/cashfree_emi_options.dart';
 import 'package:waioz/ui/widgets/common_header_app_bar.dart';
 import 'package:waioz/ui/widgets/coupon_bottom_sheet.dart';
@@ -425,6 +426,20 @@ class _CartPageState extends State<CartPage>
                                           subscriptionNote:
                                               subscriptionLineNote(cartItem
                                                   .metadata?.subscription),
+                                          bundleNote: cartItem.metadata?.bundle == null
+                                              ? null
+                                              : BundleLineNote(
+                                                  bundle: cartItem.metadata!.bundle!,
+                                                  quantity: cartItem.quantity ?? 1,
+                                                  isFirst: productItems.indexWhere((i) =>
+                                                          BundleLineNote.keyOf(i.metadata?.bundle) ==
+                                                          BundleLineNote.keyOf(cartItem.metadata?.bundle)) ==
+                                                      index,
+                                                  onCount: (count) => _changeBundleCount(
+                                                      BundleLineNote.keyOf(cartItem.metadata?.bundle), count),
+                                                  onRemove: () => _changeBundleCount(
+                                                      BundleLineNote.keyOf(cartItem.metadata?.bundle), 0),
+                                                ),
                                           size: (cartItem.variantTitle ??
                                                       "Default variant") ==
                                                   "Default variant"
@@ -1025,6 +1040,16 @@ class _CartPageState extends State<CartPage>
 
   void removeCart(String cartItemId) {
     CartStore.instance.removeLine(context, cartItemId);
+  }
+
+  /// Bundles: a new set count, or 0 to take the whole bundle or box out.
+  Future<void> _changeBundleCount(String key, int count) async {
+    if (key.isEmpty) return;
+    if (count <= 0) {
+      final confirmed = await _confirmRemoveCartItem();
+      if (confirmed != true || !mounted) return;
+    }
+    await CartStore.instance.setBundleCount(context, key, count);
   }
 
   Future<void> _decreaseQuantity(Item item) async {

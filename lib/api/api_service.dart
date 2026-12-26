@@ -928,6 +928,150 @@ class ApiService {
   Future<Map<String, dynamic>> refreshSubscriptionAutopay(BuildContext? context, String id) =>
       _sendJson('GET', 'store/subscriptions/$id/autopay', context: context);
 
+  // ---------------------------------------------------------------------------
+  // Enquiry forms (backend extension `enquiry_forms`)
+
+  /// The public form for [slug], or null when it is off or unknown.
+  Future<Map<String, dynamic>?> getEnquiryForm(String slug) async {
+    if (!RegExp(r'^[a-z0-9-]{1,80}$').hasMatch(slug)) return null;
+    try {
+      final body = await _sendJson('GET', 'store/enquiry-forms/$slug');
+      final form = body['form'];
+      return form is Map ? Map<String, dynamic>.from(form) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Forms the store shows on [productId]'s page (`settings.product_button_label`).
+  Future<List<Map<String, dynamic>>> listProductEnquiryForms(String productId) async {
+    try {
+      final body = await _sendJson('GET', 'store/enquiry-forms', queryParameters: {'product_id': productId});
+      return ((body['forms'] as List?) ?? const []).whereType<Map>().map((f) => Map<String, dynamic>.from(f)).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Sends the answers. A 422 carries `errors` (field id → message) in
+  /// [ApiException.body].
+  Future<Map<String, dynamic>> submitEnquiry(BuildContext? context, String slug, Map<String, dynamic> body) =>
+      _sendJson('POST', 'store/enquiry-forms/$slug/submit', data: {...body, 'source': 'app'}, context: context);
+
+  /// Uploads photos or PDFs for a file field; returns `{url, name, type, token}` each.
+  Future<List<Map<String, dynamic>>> uploadEnquiryFiles(String slug, List<String> paths) async {
+    await setPublishableKey();
+    await addToken();
+    final form = FormData();
+    for (final path in paths) {
+      form.files.add(MapEntry('files', await MultipartFile.fromFile(path, filename: path.split('/').last)));
+    }
+    final Response<dynamic> response;
+    try {
+      response = await _dio.post('store/enquiry-forms/$slug/upload',
+          data: form, options: Options(validateStatus: (_) => true));
+    } catch (_) {
+      throw const ApiException(message: _connectionErrorMessage);
+    }
+    final body = response.data;
+    if (response.statusCode == 200 && body is Map) {
+      return ((body['files'] as List?) ?? const []).whereType<Map>().map((f) => Map<String, dynamic>.from(f)).toList();
+    }
+    throw ApiException(statusCode: response.statusCode, message: _extractErrorMessage(body), body: body);
+  }
+
+  /// Light product search for an enquiry's product picker.
+  Future<List<Map<String, dynamic>>> searchProductsLite(String query) async {
+    final term = query.trim();
+    if (term.length < 2) return const [];
+    try {
+      final body = await _sendJson('GET', 'store/products',
+          queryParameters: {'q': term, 'limit': 8, 'fields': 'id,title,thumbnail,*variants'});
+      return ((body['products'] as List?) ?? const []).whereType<Map>().map((p) => Map<String, dynamic>.from(p)).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// One product's id, title, thumbnail and variants, for a prefilled pick.
+  Future<Map<String, dynamic>?> searchProductsById(String id) async {
+    try {
+      final body = await _sendJson('GET', 'store/products/$id', queryParameters: {'fields': 'id,title,thumbnail,*variants'});
+      final product = body['product'];
+      return product is Map ? Map<String, dynamic>.from(product) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bundles and build-your-own boxes (backend extension `bundles`)
+
+  Future<Map<String, dynamic>> _bundlePriceQuery() async {
+    final cartId = await SharedPreferencesUtil().getString('cart_id');
+    return cartId != null && cartId.isNotEmpty ? {'cart_id': cartId} : {};
+  }
+
+  /// Active bundles; with [productId], the ones shown on that product's page.
+  Future<List<Map<String, dynamic>>> listBundles({String? productId}) async {
+    try {
+      final body = await _sendJson('GET', 'store/bundles', queryParameters: {
+        ...await _bundlePriceQuery(),
+        if (productId != null) 'product_id': productId,
+      });
+      return ((body['bundles'] as List?) ?? const []).whereType<Map>().map((b) => Map<String, dynamic>.from(b)).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<Map<String, dynamic>?> getBundle(String slug) async {
+    try {
+      final body = await _sendJson('GET', 'store/bundles/${Uri.encodeComponent(slug)}', queryParameters: await _bundlePriceQuery());
+      final bundle = body['bundle'];
+      return bundle is Map ? Map<String, dynamic>.from(bundle) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Runs a bundle request on the cart; an inactive cart (an order placed
+  /// elsewhere) is swapped for the store's current one once.
+  Future<Map<String, dynamic>> _bundleCartRequest(
+      BuildContext? context, String method, String Function(String cartId) path, {Map<String, dynamic>? data}) async {
+    final cartId = await SharedPreferencesUtil().getString('cart_id');
+    Future<Map<String, dynamic>> send(String? id) => _sendJson(method, path(id ?? ''),
+        data: data, queryParameters: _fullCartQuery, context: context);
+    try {
+      return await send(cartId);
+    } on ApiException catch (e) {
+      if (e.code != 'CART_INACTIVE' || context == null || !context.mounted) rethrow;
+      String? fresh;
+      try {
+        fresh = (await getHomePage(context)).global?.cartId;
+      } catch (_) {}
+      if (fresh == null || fresh.isEmpty || fresh == cartId) rethrow;
+      await SharedPreferencesUtil().saveString('cart_id', fresh);
+      return send(fresh);
+    }
+  }
+
+  /// A set bundle ([count] sets) or a built box ([picks]: `{variant_id, quantity}`).
+  Future<Map<String, dynamic>> addBundleToCart(BuildContext? context, String bundleId,
+          {int? count, List<Map<String, dynamic>>? picks}) =>
+      _bundleCartRequest(context, 'POST', (id) => 'store/custom-carts/$id/bundles', data: {
+        'bundle_id': bundleId,
+        if (count != null) 'count': count,
+        if (picks != null) 'picks': picks,
+      });
+
+  Future<Map<String, dynamic>> setBundleCount(BuildContext? context, String key, int count) =>
+      _bundleCartRequest(context, 'POST', (id) => 'store/custom-carts/$id/bundles/${Uri.encodeComponent(key)}',
+          data: {'count': count});
+
+  Future<Map<String, dynamic>> removeBundleFromCart(BuildContext? context, String key) =>
+      _bundleCartRequest(context, 'DELETE', (id) => 'store/custom-carts/$id/bundles/${Uri.encodeComponent(key)}');
+
   /// Sets a line's quantity; the body may carry a `notice` when the backend
   /// lowered it to the stock that is left.
   Future<Map<String, dynamic>> updateCartLine(
