@@ -191,7 +191,7 @@ void main() {
 
     expect(gatewayLaunches, 0);
     expect(find.text('EZY EMI subscription expired'), findsNothing);
-    expect(find.text('Quick Actions'), findsOneWidget);
+    expect(find.text('EZY Actions'), findsOneWidget);
   });
 
   testWidgets('grace dashboard offers renewal without blocking EMI POS',
@@ -218,7 +218,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Renew subscription'), findsOneWidget);
-    expect(find.text('Quick Actions'), findsOneWidget);
+    expect(find.text('EZY Actions'), findsOneWidget);
     expect(find.text('EZY EMI subscription expired'), findsNothing);
     expect(find.textContaining('Access ends in'), findsNothing);
 

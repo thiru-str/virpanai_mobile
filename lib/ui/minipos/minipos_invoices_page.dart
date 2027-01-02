@@ -7,7 +7,8 @@ import 'package:waioz/ui/minipos/minipos_widgets.dart';
 import 'package:waioz/utility/app_colors.dart';
 
 class MiniPosInvoicesPage extends StatefulWidget {
-  const MiniPosInvoicesPage({super.key});
+  final bool embedded;
+  const MiniPosInvoicesPage({super.key, this.embedded = false});
 
   @override
   State<MiniPosInvoicesPage> createState() => _MiniPosInvoicesPageState();
@@ -90,18 +91,23 @@ class _MiniPosInvoicesPageState extends State<MiniPosInvoicesPage> {
       );
 
   @override
-  Widget build(BuildContext context) => MiniPosScaffold(
-        appBar: AppBar(title: const Text('GST invoices')),
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-                ? MiniPosUnavailable(
-                    message: _error!, onRetry: () => _load(reset: true))
-                : RefreshIndicator(
-                    onRefresh: () => _load(reset: true),
-                    child: _content(),
-                  ),
-      );
+  Widget build(BuildContext context) {
+    final body = _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _error != null
+            ? MiniPosUnavailable(
+                message: _error!, onRetry: () => _load(reset: true))
+            : RefreshIndicator(
+                onRefresh: () => _load(reset: true),
+                child: _content(),
+              );
+    return widget.embedded
+        ? body
+        : MiniPosScaffold(
+            appBar: AppBar(title: const Text('GST invoices')),
+            body: body,
+          );
+  }
 
   Widget _content() {
     if (_configurationRequired && _invoices.isEmpty) {

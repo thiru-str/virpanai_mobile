@@ -9,6 +9,7 @@ import 'package:waioz/ui/cart_page.dart';
 import 'package:waioz/ui/category_page.dart';
 import 'package:waioz/ui/home_page.dart';
 import 'package:waioz/api/minipos_service.dart';
+import 'package:waioz/ui/minipos/minipos_interest_dialog.dart';
 import 'package:waioz/ui/minipos/minipos_page.dart';
 import 'package:waioz/ui/widgets/screen_skeletons.dart';
 import 'package:waioz/ui/widgets/common_alert_dialog.dart';
@@ -46,6 +47,7 @@ class _BottomNavPageState extends State<BottomNavPage>
   bool isLoggedIn = false;
   bool _miniPosEnabled = false;
   Map<String, dynamic>? _miniPosStatus;
+  bool _interestPromptChecking = false;
 
   @override
   void initState() {
@@ -85,6 +87,12 @@ class _BottomNavPageState extends State<BottomNavPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && isLoggedIn) {
+      // If Android removed the dialog route while the app was backgrounded,
+      // its unanswered request must be allowed to open again.
+      if (_interestPromptChecking &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _interestPromptChecking = false;
+      }
       unawaited(_refreshMiniPosAvailability(forceRefresh: true));
     }
   }
@@ -104,6 +112,75 @@ class _BottomNavPageState extends State<BottomNavPage>
       _miniPosEnabled = enabled;
       if (!enabled && _currentIndex == _miniPosPage) _currentIndex = 0;
     });
+    _scheduleInterestPrompt();
+  }
+
+  void _scheduleInterestPrompt() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_maybeShowInterestPrompt());
+    });
+  }
+
+  Future<void> _maybeShowInterestPrompt() async {
+    final status = _miniPosStatus;
+    final customerId = '${status?['customer_id'] ?? ''}'.trim();
+    if (_interestPromptChecking ||
+        !mounted ||
+        !isLoggedIn ||
+        _isLoading ||
+        _currentIndex != 0 ||
+        customerId.isEmpty ||
+        status == null) return;
+
+    _interestPromptChecking = true;
+    var answeredInDialog = false;
+    var dialogOpened = false;
+    try {
+      if (!mounted ||
+          _currentIndex != 0 ||
+          !shouldShowMiniPosInterest(
+            status: status,
+            customerId: customerId,
+          )) return;
+
+      final introUrl = '${status['introduction_video_url'] ?? ''}'.trim();
+      dialogOpened = true;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => MiniPosInterestDialog(
+          onAnswer: (interested) async {
+            await MiniPosService.instance
+                .post('minipos/interest', {'interested': interested});
+            // The server is the source of truth. Keep the current response in
+            // memory until the fresh status request completes.
+            _miniPosStatus = {
+              ...status,
+              'interest_response': interested ? 'yes' : 'no',
+            };
+            answeredInDialog = true;
+            MiniPosService.instance.clearMiniPosStatusCache();
+          },
+          onViewIntro: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => MiniPosVideoPage(url: introUrl),
+          )),
+        ),
+      );
+      if (mounted && answeredInDialog) {
+        unawaited(_refreshMiniPosAvailability(forceRefresh: true));
+      }
+    } catch (error) {
+      debugPrint('EZY EMI interest prompt could not be shown: $error');
+    } finally {
+      _interestPromptChecking = false;
+      if (mounted &&
+          dialogOpened &&
+          !answeredInDialog &&
+          _currentIndex == 0 &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _scheduleInterestPrompt();
+      }
+    }
   }
 
   void listenToEvents() {
@@ -120,6 +197,7 @@ class _BottomNavPageState extends State<BottomNavPage>
           _currentIndex =
               _slotPages.contains(event.tabIndex) ? event.tabIndex : 0;
         });
+        if (_currentIndex == 0) _scheduleInterestPrompt();
       }
     });
   }
@@ -132,11 +210,13 @@ class _BottomNavPageState extends State<BottomNavPage>
       setState(() {
         _isLoading = false;
       });
+      _scheduleInterestPrompt();
     } catch (e) {
       print("Error initializing pages: $e");
       setState(() {
         _isLoading = false;
       });
+      _scheduleInterestPrompt();
     }
   }
 
@@ -166,7 +246,10 @@ class _BottomNavPageState extends State<BottomNavPage>
         return isLoggedIn && _miniPosEnabled
             ? MiniPosPage(
                 initialStatus: _miniPosStatus,
-                onBack: () => setState(() => _currentIndex = 0),
+                onBack: () {
+                  setState(() => _currentIndex = 0);
+                  _scheduleInterestPrompt();
+                },
               )
             : const HomePage();
       case 4:
@@ -201,6 +284,7 @@ class _BottomNavPageState extends State<BottomNavPage>
               // Move to the previous visible tab
               _currentIndex = position > 0 ? pages[position - 1] : 0;
             });
+            if (_currentIndex == 0) _scheduleInterestPrompt();
             return; // Don't proceed to exit dialog
           }
 
@@ -260,6 +344,7 @@ class _BottomNavPageState extends State<BottomNavPage>
                             _currentIndex =
                                 _slotPages[slot]; // Update selected tab
                           });
+                          if (_currentIndex == 0) _scheduleInterestPrompt();
                         },
                         items: [
                           const BottomNavigationBarItem(
@@ -284,7 +369,7 @@ class _BottomNavPageState extends State<BottomNavPage>
                             const BottomNavigationBarItem(
                               icon: _MiniPosNavIcon(),
                               activeIcon: _MiniPosNavIcon(),
-                              label: 'EZY EMI',
+                              label: 'EZY POS',
                             ),
                           BottomNavigationBarItem(
                             icon: Stack(

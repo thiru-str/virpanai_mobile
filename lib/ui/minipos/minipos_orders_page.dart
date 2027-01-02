@@ -6,7 +6,8 @@ import 'package:waioz/ui/minipos/minipos_widgets.dart';
 import 'package:waioz/utility/app_colors.dart';
 
 class MiniPosOrdersPage extends StatefulWidget {
-  const MiniPosOrdersPage({super.key});
+  final bool embedded;
+  const MiniPosOrdersPage({super.key, this.embedded = false});
   @override
   State<MiniPosOrdersPage> createState() => _MiniPosOrdersPageState();
 }
@@ -93,53 +94,56 @@ class _MiniPosOrdersPageState extends State<MiniPosOrdersPage> {
   }
 
   @override
-  Widget build(BuildContext context) => MiniPosScaffold(
-        appBar: AppBar(title: const Text('EZY EMI orders')),
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-                ? MiniPosUnavailable(message: _error!, onRetry: _load)
-                : RefreshIndicator(
-                    onRefresh: _load,
-                    child: _orders.isEmpty
-                        ? ListView(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            children: const [
-                                SizedBox(height: 100),
-                                MiniPosEmpty(
-                                    icon: Icons.receipt_long_outlined,
-                                    title: 'No EZY EMI orders yet',
-                                    message:
-                                        'Paid customer sales will appear here.'),
-                              ])
-                        : ListView.builder(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            controller: _scrollController,
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                            itemCount: _orders.length + (_loadingMore ? 1 : 0),
-                            itemBuilder: (context, index) {
-                              if (index == _orders.length)
-                                return const Padding(
-                                    padding: EdgeInsets.all(20),
-                                    child: Center(
-                                        child: CircularProgressIndicator()));
-                              final order = _orders[index];
-                              return _MiniPosOrderCard(
-                                  order: order,
-                                  onTap: () async {
-                                    await Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                            builder: (_) =>
-                                                MiniPosOrderDetailPage(
-                                                    orderId:
-                                                        '${order['id']}')));
-                                    if (mounted) _load();
-                                  });
-                            },
-                          ),
-                  ),
-      );
+  Widget build(BuildContext context) {
+    final body = _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _error != null
+            ? MiniPosUnavailable(message: _error!, onRetry: _load)
+            : RefreshIndicator(
+                onRefresh: _load,
+                child: _orders.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: const [
+                            SizedBox(height: 100),
+                            MiniPosEmpty(
+                                icon: Icons.receipt_long_outlined,
+                                title: 'No EZY EMI orders yet',
+                                message:
+                                    'Paid customer sales will appear here.'),
+                          ])
+                    : ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        controller: _scrollController,
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                        itemCount: _orders.length + (_loadingMore ? 1 : 0),
+                        itemBuilder: (context, index) {
+                          if (index == _orders.length)
+                            return const Padding(
+                                padding: EdgeInsets.all(20),
+                                child:
+                                    Center(child: CircularProgressIndicator()));
+                          final order = _orders[index];
+                          return _MiniPosOrderCard(
+                              order: order,
+                              onTap: () async {
+                                await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                        builder: (_) => MiniPosOrderDetailPage(
+                                            orderId: '${order['id']}')));
+                                if (mounted) _load();
+                              });
+                        },
+                      ),
+              );
+    return widget.embedded
+        ? body
+        : MiniPosScaffold(
+            appBar: AppBar(title: const Text('EZY EMI orders')),
+            body: body,
+          );
+  }
 }
 
 class _MiniPosOrderCard extends StatelessWidget {

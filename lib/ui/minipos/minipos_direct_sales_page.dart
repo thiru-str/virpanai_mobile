@@ -461,8 +461,9 @@ class _MiniPosDirectSalesPageState extends State<MiniPosDirectSalesPage>
               onPressed: _handleBack,
               icon: const Icon(Icons.arrow_back),
             ),
-            title: Text(
-                _stage == _DirectSaleStage.amount ? 'Card Sale' : 'Order info'),
+            title: Text(_stage == _DirectSaleStage.amount
+                ? 'EZY Card Swipe'
+                : 'Order info'),
           ),
           body: SafeArea(
             top: false,
@@ -490,7 +491,7 @@ class _MiniPosDirectSalesPageState extends State<MiniPosDirectSalesPage>
                           children: [
                             Row(children: [
                               const Expanded(
-                                child: Text('Card Sale',
+                                child: Text('EZY Card Swipe',
                                     style: TextStyle(
                                         fontSize: 17,
                                         fontWeight: FontWeight.w700)),
@@ -761,7 +762,7 @@ class _DirectSaleAmountSheetState extends State<_DirectSaleAmountSheet> {
             children: [
               Row(children: [
                 const Expanded(
-                  child: Text('Card Sale',
+                  child: Text('EZY Card Swipe',
                       style:
                           TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                 ),

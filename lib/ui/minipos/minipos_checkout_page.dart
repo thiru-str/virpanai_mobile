@@ -10,6 +10,7 @@ import 'package:flutter_cashfree_pg_sdk/utils/cfenums.dart';
 import 'package:flutter_cashfree_pg_sdk/utils/cfexceptions.dart';
 import 'package:waioz/api/minipos_service.dart';
 import 'package:waioz/ui/minipos/minipos_order_detail_page.dart';
+import 'package:waioz/ui/minipos/minipos_no_cost_summary.dart';
 import 'package:waioz/ui/minipos/minipos_temp_cart.dart';
 import 'package:waioz/ui/minipos/minipos_widgets.dart';
 import 'package:waioz/utility/app_colors.dart';
@@ -313,6 +314,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
 
   Future<bool> _calculateOffers({
     int? dealerCashbackPaise,
+    int? sellingPricePaise,
     int? directPaymentPaise,
   }) async {
     if (widget.items.length != 1 || !RegExp(r'^\d{15}$').hasMatch(_imei)) {
@@ -333,6 +335,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
             _paymentMode == MiniPosPaymentMode.card ? 'card' : 'emi',
         if (dealerCashbackPaise != null)
           'dealer_cashback_paise': dealerCashbackPaise,
+        if (sellingPricePaise != null) 'selling_price_paise': sellingPricePaise,
         if (_allowPartialPayments ||
             directPaymentPaise != null ||
             _directPaymentPaise > 0)
@@ -401,8 +404,10 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
           int.tryParse('${data['dealer_cashback_paise'] ?? 0}') ?? 0;
       final mopPaise = int.tryParse('${_product?['mop_paise'] ?? ''}');
       if (mopPaise != null) {
+        final quotedSellingPrice =
+            int.tryParse('${data['selling_price_paise'] ?? ''}') ?? mopPaise;
         _reducedMopAmount.text =
-            ((mopPaise - _dealerCashbackPaise).clamp(0, mopPaise) / 100)
+            ((quotedSellingPrice - _dealerCashbackPaise) / 100)
                 .toStringAsFixed(2);
         _reducedMopError = null;
       }
@@ -1164,10 +1169,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   }
 
   Future<void> _recalculatePaymentOptions() async {
-    final canChangeAmount =
-        _paymentMode == MiniPosPaymentMode.card || _allowMopReduction;
-    if (!canChangeAmount ||
-        _loadingQuote ||
+    if (_loadingQuote ||
         _recalculatingMop ||
         _recalculatingDirectPayment ||
         _selectedOffer != null) {
@@ -1175,24 +1177,26 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     }
 
     var dealerCashbackPaise = _dealerCashbackPaise;
+    int? sellingPricePaise;
     String? reducedMopError;
-    if (canChangeAmount) {
-      final mopPaise = int.tryParse('${_product?['mop_paise'] ?? ''}');
-      final rupees = double.tryParse(_reducedMopAmount.text.trim());
-      final amountPaise = rupees == null ? null : (rupees * 100).round();
-      if (mopPaise == null || amountPaise == null || amountPaise <= 0) {
-        reducedMopError = 'Enter a valid amount to pay.';
-      } else if (amountPaise > mopPaise) {
+    final mopPaise = int.tryParse('${_product?['mop_paise'] ?? ''}');
+    final rupees = double.tryParse(_reducedMopAmount.text.trim());
+    final amountPaise = rupees == null ? null : (rupees * 100).round();
+    if (mopPaise == null || amountPaise == null || amountPaise <= 0) {
+      reducedMopError = 'Enter a valid amount to pay.';
+    } else if (amountPaise > mopPaise) {
+      sellingPricePaise = amountPaise;
+      dealerCashbackPaise = 0;
+    } else if (amountPaise < mopPaise &&
+        _paymentMode != MiniPosPaymentMode.card &&
+        !_allowMopReduction) {
+      reducedMopError = 'Reducing the amount below MOP is disabled.';
+    } else {
+      dealerCashbackPaise = mopPaise - amountPaise;
+      final maximumReduction = _maximumDealerCashbackPaise;
+      if (maximumReduction != null && dealerCashbackPaise > maximumReduction) {
         reducedMopError =
-            'Amount cannot be more than ${miniPosMoney(mopPaise)}.';
-      } else {
-        dealerCashbackPaise = mopPaise - amountPaise;
-        final maximumReduction = _maximumDealerCashbackPaise;
-        if (maximumReduction != null &&
-            dealerCashbackPaise > maximumReduction) {
-          reducedMopError =
-              'Minimum reduced MOP is ${miniPosMoney(mopPaise - maximumReduction)}.';
-        }
+            'Minimum reduced MOP is ${miniPosMoney(mopPaise - maximumReduction)}.';
       }
     }
 
@@ -1212,6 +1216,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
     try {
       await _calculateOffers(
         dealerCashbackPaise: dealerCashbackPaise,
+        sellingPricePaise: sellingPricePaise,
         // The simplified flow sends the complete entered amount through the
         // selected gateway method; no separate direct receipt is created.
         directPaymentPaise: 0,
@@ -1245,55 +1250,47 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                 maxLines: 2, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 6),
           _summaryRow('MOP', _product!['mop_paise'], strong: true),
-          if (_paymentMode == MiniPosPaymentMode.card ||
-              _allowMopReduction) ...[
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('reduced-mop-input'),
-              controller: _reducedMopAmount,
-              enabled: !_loadingQuote &&
-                  !_recalculatingMop &&
-                  _selectedOffer == null,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(
-                  RegExp(r'^\d{0,7}(\.\d{0,2})?'),
-                ),
-              ],
-              decoration: InputDecoration(
-                labelText: 'Amount to pay',
-                helperText:
-                    'Payment options update automatically after you stop typing.',
-                prefixText: '₹ ',
-                errorText: _reducedMopError,
-                border: const OutlineInputBorder(),
-              ),
-              onChanged: (_) {
-                if (_reducedMopError != null) {
-                  setState(() => _reducedMopError = null);
-                }
-                _schedulePaymentOptionsRecalculation();
-              },
-            ),
-          ],
-          if (_paymentMode == MiniPosPaymentMode.card ||
-              _allowMopReduction) ...[
-            if (_recalculationScheduled ||
-                _recalculatingMop ||
-                _recalculatingDirectPayment ||
-                _loadingQuote) ...[
-              const SizedBox(height: 10),
-              const LinearProgressIndicator(
-                key: ValueKey('automatic-recalculation-progress'),
-                minHeight: 3,
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Updating payment options…',
-                style: TextStyle(color: Colors.black54, fontSize: 12),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('reduced-mop-input'),
+            controller: _reducedMopAmount,
+            enabled:
+                !_loadingQuote && !_recalculatingMop && _selectedOffer == null,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(
+                RegExp(r'^\d{0,7}(\.\d{0,2})?'),
               ),
             ],
+            decoration: InputDecoration(
+              labelText: 'Amount to pay',
+              helperText:
+                  'Payment options update automatically after you stop typing.',
+              prefixText: '₹ ',
+              errorText: _reducedMopError,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_reducedMopError != null) {
+                setState(() => _reducedMopError = null);
+              }
+              _schedulePaymentOptionsRecalculation();
+            },
+          ),
+          if (_recalculationScheduled ||
+              _recalculatingMop ||
+              _recalculatingDirectPayment ||
+              _loadingQuote) ...[
+            const SizedBox(height: 10),
+            const LinearProgressIndicator(
+              key: ValueKey('automatic-recalculation-progress'),
+              minHeight: 3,
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Updating payment options…',
+              style: TextStyle(color: Colors.black54, fontSize: 12),
+            ),
           ],
         ]),
       );
@@ -1311,15 +1308,13 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                 ButtonSegment(
                   value: MiniPosPaymentMode.emi,
                   label: Text(
-                    _automaticCashbackEnabled
-                        ? 'No Cost EMI\n(With Cash Back)'
-                        : 'No Cost EMI',
+                    'Card EMI',
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 11, height: 1.05),
                   ),
                 ),
                 const ButtonSegment(
-                    value: MiniPosPaymentMode.card, label: Text('Card')),
+                    value: MiniPosPaymentMode.card, label: Text('Full Swipe')),
                 if (_hasFinanceOffers)
                   const ButtonSegment(
                       value: MiniPosPaymentMode.finance,
@@ -1426,7 +1421,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
           MiniPosPaymentMode.card =>
             'Enter the amount to collect from the customer.',
           MiniPosPaymentMode.emi => _automaticCashbackEnabled
-              ? 'Choose a No Cost EMI estimate with cashback. Final eligibility is confirmed in the gateway.'
+              ? 'Choose a No Cost EMI estimate with an interest offset. Final eligibility is confirmed in the gateway.'
               : 'Choose a No Cost EMI estimate. Final eligibility is confirmed in the gateway.',
           MiniPosPaymentMode.finance =>
             'Choose a Cardless EMI estimate. Final eligibility is confirmed in the gateway.',
@@ -1611,7 +1606,7 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      _planBenefitChip('Cashback', cashback),
+                      _planBenefitChip('Interest cashback', cashback),
                     ],
                   ),
                 ],
@@ -2019,6 +2014,10 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
   Future<void> _showChargeBreakdown(Map<String, dynamic> offer) async {
     final months = int.tryParse('${offer['tenure_months'] ?? 0}') ?? 0;
     final interestRate = _interestRateText(offer);
+    final noCost = MiniPosNoCostSummary.fromOffer(
+      offer,
+      automaticCashbackEnabled: _automaticCashbackEnabled,
+    );
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2110,15 +2109,48 @@ class _MiniPosCheckoutPageState extends State<MiniPosCheckoutPage>
                     Expanded(
                       child: SingleChildScrollView(
                         child: Column(children: [
-                          _summaryRow(
-                            'Customer pays',
-                            offer['card_amount_paise'] ??
-                                offer['customer_payable_paise'],
-                            strong: true,
-                          ),
-                          if (months > 0 && offer['monthly_emi_paise'] != null)
+                          if (noCost != null)
+                            _breakdownSummarySection(
+                              key:
+                                  const ValueKey('no-cost-emi-summary-section'),
+                              title: 'No Cost EMI estimate',
+                              children: [
+                                _summaryRow(
+                                    'Sale amount', noCost.saleAmountPaise),
+                                _summaryRow(
+                                    'Loan amount', noCost.loanAmountPaise),
+                                _summaryRow(
+                                    'Estimated interest', noCost.interestPaise),
+                                _summaryRow(
+                                    'Amount due in ${noCost.tenureMonths} months',
+                                    noCost.totalRepaymentPaise),
+                                _summaryRow(
+                                    'Monthly payment', noCost.monthlyEmiPaise),
+                                _summaryRow('EMI interest cashback (upfront)',
+                                    noCost.emiBenefitPaise),
+                                _summaryRow(
+                                    'Effective cost', noCost.effectiveCostPaise,
+                                    strong: true),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'The EMI benefit reduces the loan amount; it is not paid again as cashback. The bank confirms the final EMI at checkout.',
+                                  style: TextStyle(
+                                      color: Colors.black54, fontSize: 11),
+                                ),
+                              ],
+                            )
+                          else ...[
                             _summaryRow(
-                                'Monthly payment', offer['monthly_emi_paise']),
+                              'Customer pays',
+                              offer['card_amount_paise'] ??
+                                  offer['customer_payable_paise'],
+                              strong: true,
+                            ),
+                            if (months > 0 &&
+                                offer['monthly_emi_paise'] != null)
+                              _summaryRow('Monthly payment',
+                                  offer['monthly_emi_paise']),
+                          ],
                           const SizedBox(height: 14),
                           _breakdownSummarySection(
                             key: const ValueKey('payout-summary-section'),

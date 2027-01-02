@@ -85,7 +85,7 @@ void main() {
 
     expect(find.text('Enter a valid amount to pay.'), findsOneWidget);
     expect(requests, 0);
-    expect(find.text('Card Sale'), findsWidgets);
+    expect(find.text('EZY Card Swipe'), findsWidgets);
   });
 
   testWidgets('back from a dashboard draft returns to the dashboard',

@@ -12,9 +12,9 @@ import 'package:flutter_cashfree_pg_sdk/utils/cfexceptions.dart';
 import 'package:waioz/api/minipos_service.dart';
 import 'package:waioz/ui/minipos/minipos_cart_page.dart';
 import 'package:waioz/ui/minipos/minipos_direct_sales_page.dart';
-import 'package:waioz/ui/minipos/minipos_orders_page.dart';
+import 'package:waioz/ui/minipos/minipos_interest_dialog.dart';
 import 'package:waioz/ui/minipos/minipos_reports_page.dart';
-import 'package:waioz/ui/minipos/minipos_invoices_page.dart';
+import 'package:waioz/ui/minipos/minipos_sales_page.dart';
 import 'package:waioz/ui/minipos/minipos_settings_page.dart';
 import 'package:waioz/ui/minipos/minipos_subscription.dart';
 import 'package:waioz/ui/minipos/minipos_temp_cart.dart';
@@ -78,6 +78,8 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
       _hasSalesAccess && !_loading && !_checkingConnection && !_scanning;
   String? _error;
   String _vendorStatus = 'not_submitted';
+  String _tutorialVideoUrl = '';
+  bool _interestLead = false;
   bool _connected = false;
   int _cartCount = 0;
 
@@ -119,6 +121,9 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
     bool includeCartCount = true,
   }) {
     _vendorStatus = '${status['vendor_status'] ?? 'not_submitted'}';
+    _tutorialVideoUrl = '${status['tutorial_video_url'] ?? ''}'.trim();
+    _interestLead = _vendorStatus == 'pending_admin' &&
+        status['vendor_interest_source'] == 'home_prompt';
     _subscription = MiniPosSubscriptionAccess.fromStatus(status);
     _canCheckout = status['can_checkout'] == true;
     _connected = _vendorStatus == 'active' || _canCheckout;
@@ -251,6 +256,19 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
     if (mounted) {
       _load(forceRefresh: true, showLoader: false);
     }
+  }
+
+  Future<void> _watchTutorial() async {
+    final uri = Uri.tryParse(_tutorialVideoUrl);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return;
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => MiniPosVideoPage(
+        url: uri.toString(),
+        title: 'Tutorial video',
+        autoPlay: true,
+      ),
+    ));
   }
 
   Future<void> _paySubscription() async {
@@ -405,7 +423,7 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
                 tooltip: 'Back',
                 icon: const Icon(Icons.arrow_back),
                 onPressed: _back),
-            title: const Text('EZY EMI',
+            title: const Text('GWM EZY POS',
                 style: TextStyle(
                     color: Colors.white,
                     fontSize: 17,
@@ -420,7 +438,7 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
                     isLabelVisible: _cartCount > 0,
                     label: Text('$_cartCount'),
                     child: IconButton(
-                        tooltip: 'EZY EMI cart',
+                        tooltip: 'EZY POS cart',
                         onPressed: _salesEnabled
                             ? () => _openSales(const MiniPosCartPage())
                             : null,
@@ -447,6 +465,7 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
                         child: MiniPosHomeContent(
                           status: _vendorStatus,
                           connected: _connected,
+                          interestLead: _interestLead,
                           subscription: _subscription,
                           now: widget.now,
                           onSubscriptionExpired: () =>
@@ -456,21 +475,21 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
                           onRenewSubscription:
                               _subscription.canRenew ? _paySubscription : null,
                           onVendor: () => _open(const MiniPosVendorPage()),
-                          onOrders: _salesEnabled
-                              ? () => _open(const MiniPosOrdersPage())
+                          onSales: _salesEnabled
+                              ? () => _open(const MiniPosSalesPage())
                               : null,
                           onDirectSales:
                               _salesEnabled ? _openDirectSales : null,
                           onReports: _salesEnabled
                               ? () => _open(const MiniPosReportsPage())
                               : null,
-                          onInvoices: _salesEnabled
-                              ? () => _open(const MiniPosInvoicesPage())
-                              : null,
                           onSettings: _salesEnabled
                               ? () => _open(const MiniPosSettingsPage())
                               : null,
                           onScanner: _salesEnabled && !_scanning ? _scan : null,
+                          onTutorial: _tutorialVideoUrl.isNotEmpty
+                              ? _watchTutorial
+                              : null,
                         ),
                       ),
       );
@@ -480,6 +499,7 @@ class _MiniPosPageState extends State<MiniPosPage> with WidgetsBindingObserver {
 class MiniPosHomeContent extends StatelessWidget {
   final String status;
   final bool connected;
+  final bool interestLead;
   final MiniPosSubscriptionAccess subscription;
   final DateTime Function() now;
   final VoidCallback? onSubscriptionExpired;
@@ -487,15 +507,16 @@ class MiniPosHomeContent extends StatelessWidget {
   final VoidCallback? onRenewSubscription;
   final VoidCallback onVendor;
   final VoidCallback? onDirectSales,
-      onOrders,
+      onSales,
       onReports,
-      onInvoices,
       onSettings,
-      onScanner;
+      onScanner,
+      onTutorial;
   const MiniPosHomeContent({
     super.key,
     required this.status,
     required this.connected,
+    this.interestLead = false,
     this.subscription = const MiniPosSubscriptionAccess.unconfigured(),
     this.now = DateTime.now,
     this.onSubscriptionExpired,
@@ -503,11 +524,11 @@ class MiniPosHomeContent extends StatelessWidget {
     this.onRenewSubscription,
     required this.onVendor,
     this.onDirectSales,
-    this.onOrders,
+    this.onSales,
     this.onReports,
-    this.onInvoices,
     this.onSettings,
     this.onScanner,
+    this.onTutorial,
   });
 
   @override
@@ -518,10 +539,13 @@ class MiniPosHomeContent extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           children: [
             _VendorBanner(
-                status: status, connected: connected, onTap: onVendor),
+                status: status,
+                connected: connected,
+                interestLead: interestLead,
+                onTap: onVendor),
             if (!connected) ...[
               const SizedBox(height: 12),
-              _VendorConnectionTip(status: status),
+              _VendorConnectionTip(status: status, interestLead: interestLead),
             ],
             if (subscription.shouldShowTimer(now())) ...[
               const SizedBox(height: 12),
@@ -550,7 +574,7 @@ class MiniPosHomeContent extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 14),
-            Text('Quick Actions',
+            Text('EZY Actions',
                 style: Theme.of(context)
                     .textTheme
                     .titleMedium
@@ -559,28 +583,29 @@ class MiniPosHomeContent extends StatelessWidget {
             _ActionRow(tiles: [
               _ActionTile(
                   icon: Icons.point_of_sale_outlined,
-                  title: 'Card Sale',
+                  title: 'EZY Card Swipe',
                   onTap: onDirectSales),
               _ActionTile(
                   icon: Icons.qr_code_scanner,
-                  title: 'Scanner',
+                  title: 'EZY EMI',
                   onTap: onScanner),
               _ActionTile(
                   icon: Icons.assignment_outlined,
-                  title: 'Orders',
-                  onTap: onOrders),
+                  title: 'EZY Sales',
+                  onTap: onSales),
               _ActionTile(
                   icon: Icons.bar_chart_outlined,
                   title: 'Reports',
                   onTap: onReports),
               _ActionTile(
-                  icon: Icons.receipt_long_outlined,
-                  title: 'GST Invoices',
-                  onTap: onInvoices),
-              _ActionTile(
                   icon: Icons.settings_outlined,
-                  title: 'Settings',
+                  title: 'EZY Setup',
                   onTap: onSettings),
+              if (onTutorial != null)
+                _ActionTile(
+                    icon: Icons.play_circle_outline,
+                    title: 'Tutorial video',
+                    onTap: onTutorial),
             ]),
           ],
         ),
@@ -597,7 +622,9 @@ BoxDecoration _cardDecoration() => BoxDecoration(
 /// Explains why sales are unavailable without asking verifying vendors to reapply.
 class _VendorConnectionTip extends StatelessWidget {
   final String status;
-  const _VendorConnectionTip({required this.status});
+  final bool interestLead;
+  const _VendorConnectionTip(
+      {required this.status, required this.interestLead});
 
   @override
   Widget build(BuildContext context) {
@@ -634,17 +661,21 @@ class _VendorConnectionTip extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  verifying
-                      ? 'Vendor verification in progress'
-                      : 'Connect your vendor account',
+                  interestLead
+                      ? 'EZY EMI request received'
+                      : verifying
+                          ? 'Vendor verification in progress'
+                          : 'Connect your vendor account',
                   style: TextStyle(
                       color: color, fontSize: 14, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  verifying
-                      ? 'Your vendor details are being verified. Orders and sales will unlock once connected.'
-                      : 'Add your vendor details to unlock orders and sales in EZY EMI.',
+                  interestLead
+                      ? 'Our team will contact you for bank details and complete setup.'
+                      : verifying
+                          ? 'Your vendor details are being verified. Orders and sales will unlock once connected.'
+                          : 'Add your vendor details to unlock orders and sales in EZY EMI.',
                   style: const TextStyle(
                       color: Color(0xFF454545), fontSize: 13, height: 1.45),
                 ),
@@ -661,9 +692,13 @@ class _VendorConnectionTip extends StatelessWidget {
 class _VendorBanner extends StatelessWidget {
   final String status;
   final bool connected;
+  final bool interestLead;
   final VoidCallback onTap;
   const _VendorBanner(
-      {required this.status, required this.connected, required this.onTap});
+      {required this.status,
+      required this.connected,
+      required this.interestLead,
+      required this.onTap});
 
   (String, String, IconData, Color) get _state {
     if (connected) {
@@ -672,6 +707,14 @@ class _VendorBanner extends StatelessWidget {
         'Payments settle to your bank account',
         Icons.check_circle,
         const Color(0xFF1E8E3E)
+      );
+    }
+    if (interestLead) {
+      return (
+        'Setup requested',
+        'Our team will contact you for bank details',
+        Icons.schedule_rounded,
+        const Color(0xFFB26A00)
       );
     }
     switch (status) {
@@ -744,7 +787,7 @@ class _VendorBanner extends StatelessWidget {
                         ),
                         const SizedBox(width: 12),
                         const Expanded(
-                            child: Text('Vendor',
+                            child: Text('My EZY Account',
                                 style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 20,

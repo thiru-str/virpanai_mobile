@@ -198,6 +198,8 @@ class _MiniPosVendorPageState extends State<MiniPosVendorPage> {
   @override
   Widget build(BuildContext context) {
     final status = '${_vendor?['status'] ?? ''}';
+    final interestLead = status == 'pending_admin' &&
+        _vendor?['interest_source'] == 'home_prompt';
     final state = _stateOf(status);
     final verifying = state == _CashfreeState.verifying;
     final connected = state == _CashfreeState.connected;
@@ -206,7 +208,9 @@ class _MiniPosVendorPageState extends State<MiniPosVendorPage> {
     final note = '${_vendor?['admin_note'] ?? ''}'.trim();
     return MiniPosScaffold(
         appBar: AppBar(
-            title: Text(connected ? 'Vendor details' : 'Connect Vendor'),
+            title: Text(connected || interestLead
+                ? 'My EZY Account'
+                : 'Connect Vendor'),
             actions: [
               IconButton(
                   tooltip: 'Check status',
@@ -217,163 +221,200 @@ class _MiniPosVendorPageState extends State<MiniPosVendorPage> {
             ? const Center(child: CircularProgressIndicator())
             : _error != null
                 ? MiniPosUnavailable(message: _error!, onRetry: _load)
-                : Form(
-                    key: _form,
-                    child:
-                        ListView(padding: const EdgeInsets.all(16), children: [
-                      if (verifying || connected) ...[
-                        Center(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 18, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: connected
-                                  ? Colors.green.shade50
-                                  : Colors.amber.shade50,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                  color: connected
-                                      ? Colors.green.shade200
-                                      : Colors.amber.shade200),
+                : interestLead
+                    ? ListView(padding: const EdgeInsets.all(16), children: [
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('EZY EMI request received',
+                                    style: TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w700)),
+                                const SizedBox(height: 8),
+                                const Text(
+                                    'Our team will contact you for bank details and complete setup.'),
+                                const SizedBox(height: 12),
+                                Text('Shopkeeper: ${_vendorName.text}'),
+                                Text('Phone: ${_vendorPhone.text}'),
+                              ],
                             ),
-                            child:
-                                Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(
-                                  connected
-                                      ? Icons.verified_rounded
-                                      : Icons.hourglass_top_rounded,
-                                  size: 20,
-                                  color: connected
-                                      ? Colors.green.shade700
-                                      : Colors.orange.shade800),
-                              const SizedBox(width: 7),
-                              Text(connected ? 'Connected' : 'Verifying',
-                                  style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                      color: connected
-                                          ? Colors.green.shade700
-                                          : Colors.orange.shade800)),
-                            ]),
                           ),
                         ),
-                        const SizedBox(height: 20),
-                      ] else if (note.isNotEmpty) ...[
-                        // Why the last attempt did not connect.
-                        Text(note,
-                            style: TextStyle(
-                                color: Colors.red.shade700, fontSize: 13)),
-                        const SizedBox(height: 16),
-                      ],
-                      if (connected)
-                        _connectedDetails()
-                      else ...[
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 14),
-                          child: Text('Vendor contact',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w700)),
-                        ),
-                        _field(
-                            _vendorName,
-                            'Vendor name',
-                            (v) => (v ?? '').trim().length >= 2
-                                ? null
-                                : 'Enter vendor name',
-                            enabled: !locked),
-                        _field(
-                            _vendorEmail,
-                            'Vendor email',
-                            (v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
-                                    .hasMatch((v ?? '').trim())
-                                ? null
-                                : 'Enter a valid email',
-                            keyboard: TextInputType.emailAddress,
-                            enabled: !locked,
-                            validateOnChange: true),
-                        _field(
-                            _vendorPhone,
-                            'Vendor mobile number',
-                            (v) => RegExp(r'^[6-9]\d{9}$')
-                                    .hasMatch((v ?? '').trim())
-                                ? null
-                                : 'Enter 10 digits starting with 6, 7, 8 or 9',
-                            keyboard: TextInputType.phone,
-                            enabled: !locked,
-                            validateOnChange: true,
-                            prefixText: '+91 ',
-                            formatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                              LengthLimitingTextInputFormatter(10)
-                            ]),
-                        const SizedBox(height: 8),
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 14),
-                          child: Text('Bank details',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w700)),
-                        ),
-                        _field(_holder, 'Account holder name', _req,
-                            enabled: !locked),
-                        _field(
-                            _account,
-                            'Bank account number',
-                            (v) => RegExp(r'^\d{6,20}$').hasMatch(v ?? '')
-                                ? null
-                                : 'Enter a valid account number',
-                            keyboard: TextInputType.number,
-                            enabled: !locked),
-                        _field(
-                            _ifsc,
-                            'IFSC code',
-                            (v) => RegExp(r'^[A-Za-z]{4}0[A-Za-z0-9]{6}$')
-                                    .hasMatch(v ?? '')
-                                ? null
-                                : 'Enter a valid IFSC',
-                            enabled: !locked),
-                        _field(_bank, 'Bank name (optional)', null,
-                            enabled: !locked),
-                        const SizedBox(height: 8),
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 14),
-                          child: Text('KYC details',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w700)),
-                        ),
-                        _dropdown(
-                            'Account type',
-                            _accountType,
-                            const ['BUSINESS', 'INDIVIDUAL'],
-                            (v) => setState(() => _accountType = v!),
-                            enabled: !locked),
-                        _dropdown(
-                            'Business type',
-                            _businessType,
-                            _businessTypes,
-                            (value) => setState(() => _businessType = value),
-                            enabled: !locked),
-                        _field(
-                            _pan,
-                            'PAN',
-                            (v) => RegExp(r'^[A-Za-z]{5}\d{4}[A-Za-z]$')
-                                    .hasMatch(v ?? '')
-                                ? null
-                                : 'Enter a valid PAN',
-                            enabled: !locked),
-                        _field(_gst, 'GSTIN (optional)', null,
-                            enabled: !locked),
-                        _field(_cin, 'CIN (optional)', null, enabled: !locked),
-                        FilledButton(
-                            onPressed: locked ? null : _save,
-                            child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Text(_saving
-                                    ? 'Connecting'
-                                    : verifying
-                                        ? 'Verifying'
-                                        : 'Connect Vendor')))
-                      ]
-                    ])));
+                      ])
+                    : Form(
+                        key: _form,
+                        child: ListView(
+                            padding: const EdgeInsets.all(16),
+                            children: [
+                              if (verifying || connected) ...[
+                                Center(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 18, vertical: 10),
+                                    decoration: BoxDecoration(
+                                      color: connected
+                                          ? Colors.green.shade50
+                                          : Colors.amber.shade50,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                          color: connected
+                                              ? Colors.green.shade200
+                                              : Colors.amber.shade200),
+                                    ),
+                                    child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                              connected
+                                                  ? Icons.verified_rounded
+                                                  : Icons.hourglass_top_rounded,
+                                              size: 20,
+                                              color: connected
+                                                  ? Colors.green.shade700
+                                                  : Colors.orange.shade800),
+                                          const SizedBox(width: 7),
+                                          Text(
+                                              connected
+                                                  ? 'Connected'
+                                                  : 'Verifying',
+                                              style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: connected
+                                                      ? Colors.green.shade700
+                                                      : Colors
+                                                          .orange.shade800)),
+                                        ]),
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                              ] else if (note.isNotEmpty) ...[
+                                // Why the last attempt did not connect.
+                                Text(note,
+                                    style: TextStyle(
+                                        color: Colors.red.shade700,
+                                        fontSize: 13)),
+                                const SizedBox(height: 16),
+                              ],
+                              if (connected)
+                                _connectedDetails()
+                              else ...[
+                                const Padding(
+                                  padding: EdgeInsets.only(bottom: 14),
+                                  child: Text('Vendor contact',
+                                      style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700)),
+                                ),
+                                _field(
+                                    _vendorName,
+                                    'Vendor name',
+                                    (v) => (v ?? '').trim().length >= 2
+                                        ? null
+                                        : 'Enter vendor name',
+                                    enabled: !locked),
+                                _field(
+                                    _vendorEmail,
+                                    'Vendor email',
+                                    (v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                                            .hasMatch((v ?? '').trim())
+                                        ? null
+                                        : 'Enter a valid email',
+                                    keyboard: TextInputType.emailAddress,
+                                    enabled: !locked,
+                                    validateOnChange: true),
+                                _field(
+                                    _vendorPhone,
+                                    'Vendor mobile number',
+                                    (v) => RegExp(r'^[6-9]\d{9}$')
+                                            .hasMatch((v ?? '').trim())
+                                        ? null
+                                        : 'Enter 10 digits starting with 6, 7, 8 or 9',
+                                    keyboard: TextInputType.phone,
+                                    enabled: !locked,
+                                    validateOnChange: true,
+                                    prefixText: '+91 ',
+                                    formatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                      LengthLimitingTextInputFormatter(10)
+                                    ]),
+                                const SizedBox(height: 8),
+                                const Padding(
+                                  padding: EdgeInsets.only(bottom: 14),
+                                  child: Text('Bank details',
+                                      style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700)),
+                                ),
+                                _field(_holder, 'Account holder name', _req,
+                                    enabled: !locked),
+                                _field(
+                                    _account,
+                                    'Bank account number',
+                                    (v) =>
+                                        RegExp(r'^\d{6,20}$').hasMatch(v ?? '')
+                                            ? null
+                                            : 'Enter a valid account number',
+                                    keyboard: TextInputType.number,
+                                    enabled: !locked),
+                                _field(
+                                    _ifsc,
+                                    'IFSC code',
+                                    (v) =>
+                                        RegExp(r'^[A-Za-z]{4}0[A-Za-z0-9]{6}$')
+                                                .hasMatch(v ?? '')
+                                            ? null
+                                            : 'Enter a valid IFSC',
+                                    enabled: !locked),
+                                _field(_bank, 'Bank name (optional)', null,
+                                    enabled: !locked),
+                                const SizedBox(height: 8),
+                                const Padding(
+                                  padding: EdgeInsets.only(bottom: 14),
+                                  child: Text('KYC details',
+                                      style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700)),
+                                ),
+                                _dropdown(
+                                    'Account type',
+                                    _accountType,
+                                    const ['BUSINESS', 'INDIVIDUAL'],
+                                    (v) => setState(() => _accountType = v!),
+                                    enabled: !locked),
+                                _dropdown(
+                                    'Business type',
+                                    _businessType,
+                                    _businessTypes,
+                                    (value) =>
+                                        setState(() => _businessType = value),
+                                    enabled: !locked),
+                                _field(
+                                    _pan,
+                                    'PAN',
+                                    (v) => RegExp(r'^[A-Za-z]{5}\d{4}[A-Za-z]$')
+                                            .hasMatch(v ?? '')
+                                        ? null
+                                        : 'Enter a valid PAN',
+                                    enabled: !locked),
+                                _field(_gst, 'GSTIN (optional)', null,
+                                    enabled: !locked),
+                                _field(_cin, 'CIN (optional)', null,
+                                    enabled: !locked),
+                                FilledButton(
+                                    onPressed: locked ? null : _save,
+                                    child: Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Text(_saving
+                                            ? 'Connecting'
+                                            : verifying
+                                                ? 'Verifying'
+                                                : 'Connect Vendor')))
+                              ]
+                            ])));
   }
 
   Widget _connectedDetails() {

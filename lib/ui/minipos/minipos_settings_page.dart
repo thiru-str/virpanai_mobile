@@ -52,7 +52,7 @@ class _MiniPosSettingsPageState extends State<MiniPosSettingsPage> {
 
   @override
   Widget build(BuildContext context) => MiniPosScaffold(
-        appBar: AppBar(title: const Text('EZY EMI settings')),
+        appBar: AppBar(title: const Text('EZY Setup')),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null

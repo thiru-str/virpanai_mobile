@@ -18,7 +18,9 @@ void main() {
 
   Future<void> showHome(
       WidgetTester tester, Size size, double scale, String status,
-      {VoidCallback? onVendor, VoidCallback? onAction}) async {
+      {VoidCallback? onVendor,
+      VoidCallback? onAction,
+      VoidCallback? onTutorial}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -38,17 +40,17 @@ void main() {
       home: Scaffold(
         bottomNavigationBar: const SizedBox(height: 72),
         body: MiniPosScaffold(
-          appBar: AppBar(title: const Text('EZY EMI')),
+          appBar: AppBar(title: const Text('GWM EZY POS')),
           body: MiniPosHomeContent(
             status: status,
             connected: connected,
             onVendor: onVendor ?? () {},
             onDirectSales: connected ? onAction ?? () {} : null,
-            onOrders: connected ? onAction ?? () {} : null,
+            onSales: connected ? onAction ?? () {} : null,
             onReports: connected ? onAction ?? () {} : null,
-            onInvoices: connected ? onAction ?? () {} : null,
             onSettings: connected ? onAction ?? () {} : null,
             onScanner: connected ? onAction ?? () {} : null,
+            onTutorial: onTutorial,
           ),
         ),
       ),
@@ -64,16 +66,15 @@ void main() {
             (tester) async {
           await showHome(tester, size, scale, status);
           expect(tester.takeException(), isNull);
-          expect(find.text('Vendor'), findsOneWidget);
+          expect(find.text('My EZY Account'), findsOneWidget);
           expect(find.text('Products'), findsNothing);
           expect(find.text('Vendor details'), findsNothing);
           for (final title in [
-            'Card Sale',
-            'Orders',
+            'EZY Card Swipe',
+            'EZY EMI',
+            'EZY Sales',
             'Reports',
-            'GST Invoices',
-            'Settings',
-            'Scanner'
+            'EZY Setup',
           ]) {
             await tester.scrollUntilVisible(find.text(title), 120,
                 scrollable: find.byType(Scrollable).first);
@@ -108,11 +109,11 @@ void main() {
     var salesTaps = 0;
     await showHome(tester, const Size(360, 640), 1, 'not_submitted',
         onVendor: () => vendorTaps++, onAction: () => salesTaps++);
-    await tester.tap(find.text('Vendor'));
+    await tester.tap(find.text('My EZY Account'));
     expect(vendorTaps, 1);
-    await tester.scrollUntilVisible(find.text('Orders'), 120);
+    await tester.scrollUntilVisible(find.text('EZY Sales'), 120);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Orders'));
+    await tester.tap(find.text('EZY Sales'));
     expect(salesTaps, 0);
     expect(tester.takeException(), isNull);
   });
@@ -123,19 +124,34 @@ void main() {
     await showHome(tester, const Size(320, 568), 2, 'active',
         onAction: () => taps++);
     for (final title in [
-      'Card Sale',
-      'Orders',
+      'EZY Card Swipe',
+      'EZY EMI',
+      'EZY Sales',
       'Reports',
-      'GST Invoices',
-      'Settings',
-      'Scanner'
+      'EZY Setup',
     ]) {
       await tester.scrollUntilVisible(find.text(title), 120);
       await tester.pumpAndSettle();
       await tester.tap(find.text(title));
       await tester.pumpAndSettle();
     }
-    expect(taps, 6);
+    expect(taps, 5);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tutorial is the last action only when a video is configured',
+      (tester) async {
+    await showHome(tester, const Size(360, 640), 1, 'active');
+    expect(find.text('Tutorial video'), findsNothing);
+
+    var tutorialTaps = 0;
+    await showHome(tester, const Size(360, 640), 1, 'active',
+        onTutorial: () => tutorialTaps++);
+    await tester.scrollUntilVisible(find.text('Tutorial video'), 120);
+    await tester.pumpAndSettle();
+    expect(find.text('EZY Setup'), findsOneWidget);
+    await tester.tap(find.text('Tutorial video'));
+    expect(tutorialTaps, 1);
     expect(tester.takeException(), isNull);
   });
 }
